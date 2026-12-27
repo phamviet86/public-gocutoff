@@ -31,6 +31,10 @@ type Dep struct {
 	// Packages maps each imported package path of the dependency to its
 	// types. The value is nil if the current version has no such package.
 	Packages map[string]*types.Package
+	// Reached holds further packages of the dependency that the project does
+	// not import but whose types it uses, for example through an alias or as
+	// the result of a call.
+	Reached map[string]*types.Package
 }
 
 // Replace describes a replace directive in effect for a dependency.
@@ -54,6 +58,8 @@ type Project struct {
 	// Held holds "pkgpath.Type" for each named type that the project names or
 	// that is the type of one of its expressions.
 	Held map[string]bool
+
+	seen map[string]*types.Package // packages of used symbols and held types
 }
 
 // Open loads the module in dir. The project's go.mod and go.sum are copied to
@@ -94,7 +100,7 @@ func Open(ctx context.Context, dir string) (*Project, error) {
 	}
 	flags := []string{"-mod=readonly", "-modfile=" + modCopy}
 
-	p := &Project{Dir: dir, Used: map[string]bool{}, Held: map[string]bool{}}
+	p := &Project{Dir: dir, Used: map[string]bool{}, Held: map[string]bool{}, seen: map[string]*types.Package{}}
 	p.resolveDeps(ctx, mf, flags)
 	if len(p.Deps) == 0 {
 		return p, nil
@@ -117,7 +123,7 @@ func (p *Project) resolveDeps(ctx context.Context, mf *modfile.File, flags []str
 		if r.Indirect {
 			continue
 		}
-		d := &Dep{Path: r.Mod.Path, Version: r.Mod.Version, Packages: map[string]*types.Package{}}
+		d := &Dep{Path: r.Mod.Path, Version: r.Mod.Version, Packages: map[string]*types.Package{}, Reached: map[string]*types.Package{}}
 		for _, rep := range mf.Replace {
 			if rep.Old.Path == r.Mod.Path && (rep.Old.Version == "" || rep.Old.Version == r.Mod.Version) {
 				d.Replace = &Replace{Path: rep.New.Path, Version: rep.New.Version}
@@ -221,6 +227,22 @@ func (p *Project) collect(roots []*packages.Package) {
 			}
 		}
 	}
+
+	modules := map[string]string{} // package path to module path
+	packages.Visit(roots, nil, func(pkg *packages.Package) {
+		if pkg.Module != nil {
+			modules[pkg.PkgPath] = pkg.Module.Path
+		}
+	})
+	for path, pkg := range p.seen {
+		d := p.owner(path)
+		if d == nil || modules[path] != d.Path {
+			continue
+		}
+		if _, imported := d.Packages[path]; !imported {
+			d.Reached[path] = pkg
+		}
+	}
 }
 
 func symbol(pkg *types.Package, name string) string { return pkg.Path() + "." + name }
@@ -240,10 +262,16 @@ func named(t types.Type) *types.TypeName {
 	return nil
 }
 
+func (p *Project) holdName(tn *types.TypeName) {
+	p.Held[symbol(tn.Pkg(), tn.Name())] = true
+	p.seen[tn.Pkg().Path()] = tn.Pkg()
+}
+
+// hold records the named types that t is made of.
 func (p *Project) hold(t types.Type) {
 	for t != nil {
 		if tn := named(t); tn != nil {
-			p.Held[symbol(tn.Pkg(), tn.Name())] = true
+			p.holdName(tn)
 			return
 		}
 		switch u := types.Unalias(t).(type) {
@@ -267,6 +295,7 @@ func (p *Project) hold(t types.Type) {
 func (p *Project) useMember(t types.Type, member string) {
 	if tn := named(t); tn != nil {
 		p.Used[symbol(tn.Pkg(), tn.Name())+"."+member] = true
+		p.seen[tn.Pkg().Path()] = tn.Pkg()
 	}
 }
 
@@ -284,7 +313,7 @@ func (p *Project) uses(info *types.Info, f *ast.File) {
 				return true
 			}
 			if tn, ok := obj.(*types.TypeName); ok {
-				p.Held[symbol(tn.Pkg(), tn.Name())] = true
+				p.holdName(tn)
 				p.hold(tn.Type())
 			}
 			if obj.Parent() == obj.Pkg().Scope() {
@@ -292,6 +321,11 @@ func (p *Project) uses(info *types.Info, f *ast.File) {
 			}
 			p.hold(obj.Type())
 			if fn, ok := obj.(*types.Func); ok {
+				// The arguments may be untyped or unnamed, such as a function
+				// literal, so look at the parameters as well.
+				for i := range fn.Signature().Params().Len() {
+					p.hold(fn.Signature().Params().At(i).Type())
+				}
 				if recv := fn.Signature().Recv(); recv != nil {
 					p.useMember(recv.Type(), fn.Name())
 				}

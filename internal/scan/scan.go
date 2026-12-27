@@ -6,9 +6,11 @@ import (
 	"context"
 	"fmt"
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -250,8 +252,10 @@ func compare(ctx context.Context, s *gocmd.Scratch, p *project.Project, d *proje
 	if err != nil {
 		return fmt.Errorf("downloading the baseline: %w", err)
 	}
-	paths := make([]string, 0, len(d.Packages))
-	for path := range d.Packages {
+	current := maps.Clone(d.Reached)
+	maps.Copy(current, d.Packages)
+	paths := make([]string, 0, len(current))
+	for path := range current {
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
@@ -283,7 +287,8 @@ func compare(ctx context.Context, s *gocmd.Scratch, p *project.Project, d *proje
 		}
 	}
 	for _, path := range paths {
-		o, n := old[path], d.Packages[path]
+		o, n := old[path], current[path]
+		_, reached := d.Reached[path]
 		if o != nil && n == nil {
 			if err := confirmRemoved(ctx, s, p.Dir, d, path); err != nil {
 				return err
@@ -294,6 +299,8 @@ func compare(ctx context.Context, s *gocmd.Scratch, p *project.Project, d *proje
 			// An import that neither version provides is not an API change.
 		case n == nil:
 			m.Changes = append(m.Changes, apichange.Change{Package: path, PackageName: o.Name(), Kind: apichange.Removed, Relation: apichange.Used})
+		case o == nil && reached:
+			// The type lives in a new package that the project never names.
 		case o == nil:
 			m.Changes = append(m.Changes, apichange.Change{Package: path, PackageName: n.Name(), Kind: apichange.Added, Relation: apichange.Used, Compatible: true})
 		default:
@@ -301,10 +308,18 @@ func compare(ctx context.Context, s *gocmd.Scratch, p *project.Project, d *proje
 			if err != nil {
 				return err
 			}
-			apichange.Relate(changes, p.Used, p.Held)
+			apichange.Relate(changes, p.Used, p.Held, !reached)
 			m.Changes = append(m.Changes, changes...)
 			m.Unresolved += skipped.Unresolved
-			m.Foreign += skipped.Foreign
+			// A type of a package that is compared anyway is not missed.
+			for _, sym := range skipped.Foreign {
+				if !slices.ContainsFunc(paths, func(p string) bool {
+					rest, ok := strings.CutPrefix(sym, p+".")
+					return ok && !strings.Contains(rest, "/") && old[p] != nil && current[p] != nil
+				}) {
+					m.Foreign++
+				}
+			}
 		}
 	}
 	apichange.Sort(m.Changes)

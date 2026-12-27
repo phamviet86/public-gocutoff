@@ -121,8 +121,9 @@ func TestDescribe(t *testing.T) {
 		c    apichange.Change
 		want string
 	}{
-		{apichange.Change{From: "func(a.b/c-d/pkg.T)", To: "[]a.b/pkg/v3.T"}, "was `func(pkg.T)`, now `[]pkg.T`"},
-		{apichange.Change{From: "a.b/x/p.T", To: "a.b/y/p.T"}, "was `a.b/x/p.T`, now `a.b/y/p.T`"},
+		{apichange.Change{From: "func(...a.b/go-c.T)", To: "[]a.b/c/v3.T", Names: map[string]string{"a.b/go-c": "c", "a.b/c/v3": "c"}}, "was `func(...c.T)`, now `[]c.T`"},
+		{apichange.Change{From: "a.b/x/p.T", To: "a.b/y/p.T", Names: map[string]string{"a.b/x/p": "p", "a.b/y/p": "p"}}, "was `a.b/x/p.T`, now `a.b/y/p.T`"},
+		{apichange.Change{From: "interface{A()}", To: "struct{b int}"}, "was `interface{...}`, now `struct{...}`"},
 		{apichange.Change{Kind: apichange.Removed}, "removed"},
 		{apichange.Change{Kind: apichange.Changed, Detail: "value changed"}, "value changed"},
 		{apichange.Change{Kind: apichange.Changed, Detail: "no longer implements a.b/c.I`\n# x"}, "no longer implements `a.b/c.I??? x`"},

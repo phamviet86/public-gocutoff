@@ -32,6 +32,9 @@ const (
 	Member Relation = "member-of-used-type"
 	// Imported: anything else in a package the project imports.
 	Imported Relation = "imported-package"
+	// Reached: anything else in a package that the project does not import,
+	// but whose types it uses.
+	Reached Relation = "reached-package"
 )
 
 // Change is one API difference.
@@ -45,6 +48,9 @@ type Change struct {
 	Detail      string   `json:"detail,omitempty"` // apidiff wording, without the symbol
 	From        string   `json:"from,omitempty"`
 	To          string   `json:"to,omitempty"`
+
+	// Names maps the import paths in From and To to package names.
+	Names map[string]string `json:"-"`
 }
 
 // apidiffMu guards os.Stdout while apidiff runs: apidiff prints a warning to
@@ -73,8 +79,8 @@ func report(old, new *types.Package) (r apidiff.Report, err error) {
 
 // Skipped counts differences that Diff leaves out.
 type Skipped struct {
-	Unresolved int // a type could not be resolved on one side
-	Foreign    int // the difference concerns a type of another package
+	Unresolved int      // a type could not be resolved on one side
+	Foreign    []string // qualified names of types of other packages that differ
 }
 
 // Diff compares one package.
@@ -95,9 +101,6 @@ func Diff(old, new *types.Package) (changes []Change, skipped Skipped, err error
 		lists[c.Symbol] = !c.Compatible
 		changes = append(changes, c)
 	}
-	for i := range changes {
-		changes[i].Package, changes[i].PackageName = new.Path(), new.Name()
-	}
 	seen := map[string]bool{}
 	for _, c := range r.Changes {
 		if strings.Contains(c.Message, "invalid type") {
@@ -106,13 +109,14 @@ func Diff(old, new *types.Package) (changes []Change, skipped Skipped, err error
 		}
 		ch, ok := parse(c.Message)
 		if !ok {
-			skipped.Foreign++
+			sym, _, _ := strings.Cut(c.Message, ": ")
+			skipped.Foreign = append(skipped.Foreign, strings.TrimLeft(sym, "(*"))
 			continue
 		}
 		if lists[ch.Symbol] && strings.HasPrefix(ch.From, ch.Symbol+"[") {
 			continue // the type parameter list, already reported above
 		}
-		ch.Package, ch.PackageName, ch.Compatible = new.Path(), new.Name(), c.Compatible
+		ch.Compatible = c.Compatible
 		// Value and pointer method sets can report the same method twice.
 		key := ch.Symbol + "\x00" + string(ch.Kind) + "\x00" + ch.Detail + "\x00" + ch.From + "\x00" + ch.To
 		if seen[key] {
@@ -121,7 +125,26 @@ func Diff(old, new *types.Package) (changes []Change, skipped Skipped, err error
 		seen[key] = true
 		changes = append(changes, ch)
 	}
+	names := map[string]string{}
+	visited := map[*types.Package]bool{}
+	importNames(old, names, visited)
+	importNames(new, names, visited)
+	for i := range changes {
+		changes[i].Package, changes[i].PackageName, changes[i].Names = new.Path(), new.Name(), names
+	}
 	return changes, skipped, nil
+}
+
+// importNames collects the names of pkg and of everything it imports.
+func importNames(pkg *types.Package, names map[string]string, visited map[*types.Package]bool) {
+	if visited[pkg] {
+		return
+	}
+	visited[pkg] = true
+	names[pkg.Path()] = pkg.Name()
+	for _, im := range pkg.Imports() {
+		importNames(im, names, visited)
+	}
 }
 
 var (
@@ -187,7 +210,8 @@ func parse(msg string) (Change, bool) {
 
 // Relate sets the relation of each change and rewrites "added" interface
 // methods, which break implementations, as changes to the interface.
-func Relate(changes []Change, used, held map[string]bool) {
+// The changes are of one package, which the project imports or only reaches.
+func Relate(changes []Change, used, held map[string]bool, imported bool) {
 	for i := range changes {
 		c := &changes[i]
 		id := c.Package + "." + c.Symbol
@@ -197,8 +221,10 @@ func Relate(changes []Change, used, held map[string]bool) {
 			c.Relation = Used
 		case isMember && held[c.Package+"."+typ]:
 			c.Relation = Member
-		default:
+		case imported:
 			c.Relation = Imported
+		default:
+			c.Relation = Reached
 		}
 		if c.Kind == Added && !c.Compatible {
 			c.Kind = Changed
@@ -217,11 +243,11 @@ func (c Change) Rank() int {
 	case c.Kind == Changed && c.Relation == Used:
 		return 1
 	case c.Kind == Removed && c.Relation == Member:
-		return 2
-	case c.Kind == Changed && c.Relation == Member:
 		return 3
-	case c.Kind == Removed:
+	case c.Kind == Changed && c.Relation == Member:
 		return 4
+	case c.Kind == Removed:
+		return 2
 	case c.Kind == Changed:
 		return 5
 	case c.Relation == Used:
@@ -244,6 +270,8 @@ func (c Change) IsMember() bool { return strings.Contains(c.Symbol, ".") }
 func (c Change) Relevant() bool {
 	switch {
 	case c.Kind == Changed && c.Compatible:
+		return false
+	case c.Relation == Reached:
 		return false
 	case c.Relation != Imported:
 		return true

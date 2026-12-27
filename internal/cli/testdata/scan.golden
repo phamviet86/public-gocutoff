@@ -13,10 +13,10 @@ example.test/lib v1.1.0 (2024-05-01) -> v1.3.0 (2024-09-01)
   changed or removed, not used here:
     removed lib.Gone
   added:
+    added lib.Option
     added package example.test/lib/newpkg
     added lib.Client.Ping
     added lib.Fresh
-    added lib.Option
 
 example.test/major/v2 v2.0.0 (2024-09-01): new major version, the model knows example.test/major@v1.4.0 at best
 

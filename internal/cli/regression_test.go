@@ -278,3 +278,36 @@ func TestWriteErrors(t *testing.T) {
 		}
 	}
 }
+
+// An alias or a call can lead to types of a package that the project does not
+// import, and an unnamed argument can hide a named parameter type.
+func TestTypesOfPackagesThatAreNotImported(t *testing.T) {
+	src := func(field, sig, moved string) map[string]string {
+		return map[string]string{
+			"more/m.go": "package more\n\ntype T int\n",
+			"m.go":      moved,
+			"d.go":      "package dep\n\nimport \"example.test/dep/sub\"\n\ntype Options = sub.Options\ntype Func func(" + sig + ")\n\nfunc New(Options) *sub.Thing { return nil }\nfunc Run(Func) {}\n",
+			"sub/s.go":  "package sub\n\ntype Options struct{ Keep int; " + field + " int }\ntype Thing struct{}\n\nfunc (*Thing) Do(" + sig + ") {}\n\nfunc Other" + field + "() {}\n",
+		}
+	}
+	dir := depProject(t, src("Old", "int", "package dep\n\nfunc Moved(int) {}\n"),
+		src("New", "string", "package dep\n\nimport \"example.test/dep/more\"\n\nfunc Moved(more.T) {}\n"),
+		"package main\n\nimport \"example.test/dep\"\n\nfunc main() {\n\tdep.New(dep.Options{Keep: 1}).Do(\"\")\n\tdep.Run(func(string) {})\n\tdep.Moved(1)\n}\n")
+	block := syncBlock(t, dir)
+	if want := "`example.test/dep/more.T`"; strings.Contains(block, want) {
+		t.Errorf("%s is not shortened in\n%s", want, block)
+	}
+	for _, want := range []string{
+		"- `dep.Moved`: was `func(int)`, now `func(more.T)`.",
+		"- `sub.Options.Old`: removed.",
+		"- `sub.Thing.Do`: was `func(int)`, now `func(string)`.",
+		"- `dep.Func`: was `func(int)`, now `func(string)`.",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("%q missing in\n%s", want, block)
+		}
+	}
+	if strings.Contains(block, "OtherNew") || strings.Contains(block, "OtherOld") {
+		t.Errorf("unused symbols of a package that is not imported are listed:\n%s", block)
+	}
+}

@@ -52,10 +52,10 @@ const C = "b"
 func Fresh() {}
 `)
 	changes, skipped, err := Diff(old, new)
-	if err != nil || skipped != (Skipped{}) {
+	if err != nil || skipped.Unresolved+len(skipped.Foreign) != 0 {
 		t.Fatalf("Diff: %v, %+v", err, skipped)
 	}
-	Relate(changes, map[string]bool{"example.test/p.T.M": true}, map[string]bool{"example.test/p.T": true, "example.test/p.I": true})
+	Relate(changes, map[string]bool{"example.test/p.T.M": true}, map[string]bool{"example.test/p.T": true, "example.test/p.I": true}, true)
 	Sort(changes)
 	var got []string
 	for _, c := range changes {
@@ -63,12 +63,12 @@ func Fresh() {}
 	}
 	want := []string{
 		`used changed T.M|func(int)|func(string)|`,
-		`member-of-used-type changed I.B|||method added to the interface; implementations need it`,
-		`member-of-used-type changed T.F|int|string|`,
-		`member-of-used-type changed T.G|struct{X int}|struct{Y int}|`,
 		`imported-package removed Gone|||`,
 		`imported-package removed List.Push|||`,
 		`imported-package removed Outer.Promoted|||`,
+		`member-of-used-type changed I.B|||method added to the interface; implementations need it`,
+		`member-of-used-type changed T.F|int|string|`,
+		`member-of-used-type changed T.G|struct{X int}|struct{Y int}|`,
 		`imported-package changed C|||value changed`,
 		`imported-package added Fresh|||`,
 	}

@@ -299,8 +299,8 @@ func printText(w io.Writer, s notes.Settings, threshold string, res *scan.Result
 		match func(apichange.Change) bool
 	}{
 		{"changed or removed, used here", func(c apichange.Change) bool { return c.Rank() <= 1 }},
-		{"other changes to types used here", func(c apichange.Change) bool { return c.Rank() == 2 || c.Rank() == 3 }},
-		{"changed or removed, not used here", func(c apichange.Change) bool { return c.Rank() == 4 || c.Rank() == 5 }},
+		{"other changes to types used here", func(c apichange.Change) bool { return c.Rank() == 3 || c.Rank() == 4 }},
+		{"changed or removed, not used here", func(c apichange.Change) bool { return c.Rank() == 2 || c.Rank() == 5 }},
 		{"compatible changes", func(c apichange.Change) bool { return c.Rank() == 6 }},
 		{"added", func(c apichange.Change) bool { return c.Rank() >= 7 }},
 	}

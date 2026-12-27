@@ -29,9 +29,9 @@ func Tokens(s string) int { return (len(s) + 3) / 4 }
 // Sections of the block, most harmful first.
 const (
 	secUsed = iota
-	secMember
 	secNew
 	secRemoved
+	secMember
 	secAdded
 	secCount
 )
@@ -41,7 +41,7 @@ var titles = [secCount]string{
 	secMember:  "Other changes to types used in this project:",
 	secNew:     "New to the model as a whole:",
 	secRemoved: "Removed from packages imported here:",
-	secAdded:   "Added to packages imported here:",
+	secAdded:   "Added since the baseline:",
 }
 
 // item is one note. Items of a grouped section share a line per group.
@@ -168,33 +168,24 @@ func render(res *scan.Result, s Settings, items []item, omitted, unlisted int) s
 		line("- %s %s to %s", code(m.Path), code(m.Baseline), current(m))
 	}
 	for sec := range secCount {
-		prev, open := "", false
-		started := false
+		var lines []string
+		at := map[string]int{} // line of each group
 		for _, it := range items {
 			if it.section != sec {
 				continue
 			}
-			if !started {
-				line("")
-				line("%s", titles[sec])
-				line("")
-				started = true
+			if i, ok := at[it.group]; ok && it.group != "" {
+				lines[i] += ", " + it.text
+				continue
 			}
-			switch {
-			case it.group == "":
-				line("- %s", it.text)
-			case open && it.group == prev:
-				fmt.Fprintf(&b, ", %s", it.text)
-			default:
-				if open {
-					line("")
-				}
-				fmt.Fprintf(&b, "- %s: %s", code(it.group), it.text)
-				prev, open = it.group, true
+			at[it.group] = len(lines)
+			if it.group != "" {
+				it.text = code(it.group) + ": " + it.text
 			}
+			lines = append(lines, "- "+it.text)
 		}
-		if open {
-			line("")
+		if len(lines) > 0 {
+			line("\n%s\n\n%s", titles[sec], strings.Join(lines, "\n"))
 		}
 	}
 	var failed []string
@@ -253,7 +244,12 @@ func span(s string, limit int) string {
 func Describe(c apichange.Change) string {
 	words, name := c.Describe()
 	if c.From != "" {
-		from, to := shorten(c.From), shorten(c.To)
+		from, to := shorten(c.From, c.Names), shorten(c.To, c.Names)
+		if literal(from) != literal(to) && literal(from) != "" && literal(to) != "" {
+			// The kind of type changed; its fields and methods would only
+			// take space, and most fields of a struct are not exported.
+			from, to = literal(from)+"{...}", literal(to)+"{...}"
+		}
 		if from == to { // the difference is in the import paths
 			from, to = c.From, c.To
 		}
@@ -274,16 +270,28 @@ func Describe(c apichange.Change) string {
 
 var qualified = regexp.MustCompile(`[\w.~-]+(?:/[\w.~-]+)+\.`)
 
-// shorten reduces import paths inside a type to their last element, skipping
-// a major version element.
-func shorten(t string) string {
+// literal returns "struct" or "interface" for a literal of that kind.
+func literal(t string) string {
+	kind, _, _ := strings.Cut(t, "{")
+	if kind == "struct" || kind == "interface" {
+		return kind
+	}
+	return ""
+}
+
+// shorten replaces the import paths inside a type by package names.
+func shorten(t string, names map[string]string) string {
 	return qualified.ReplaceAllStringFunc(t, func(q string) string {
-		parts := strings.Split(strings.TrimSuffix(q, "."), "/")
-		last := parts[len(parts)-1]
-		if regexp.MustCompile(`^v\d+$`).MatchString(last) {
-			last = parts[len(parts)-2]
+		path := strings.TrimSuffix(q, ".")
+		// A variadic parameter puts three dots right before the path.
+		dots := ""
+		if rest, ok := strings.CutPrefix(path, "..."); ok {
+			dots, path = "...", rest
 		}
-		return last + "."
+		if name := names[path]; name != "" {
+			return dots + name + "."
+		}
+		return q
 	})
 }
 
