@@ -120,7 +120,7 @@ Notes left out: 96 more added symbols not listed. Run `gocutoff scan --cutoff 20
 
 **Size.** One token is counted as four bytes, rounded up. This is a rough estimate. Notes are added in the order above until the next one would exceed `--max-tokens`, and the block says how many were left out. The fixed text around the notes is written even if it exceeds a very small limit.
 
-**Text from dependencies.** Agents may follow what the notes say, so a dependency must not be able to put sentences there. Names, types and versions are written as code, with unexpected characters replaced and a length limit. Values of string constants and struct tags are left out of the notes, the text output and the JSON.
+**Text from dependencies.** Agents may follow what the notes say, so a dependency must not be able to put sentences there. In the notes, names, types and versions are written as code, with unexpected characters replaced and a length limit. Values of string constants and struct tags are left out of the notes, the text output and the JSON.
 
 **Your files.** `sync` changes only the notes file. It refuses to write to `go.mod`, `go.sum`, `go.work` and `go.work.sum`, also through a link, and to a link whose target does not exist. It reads the file again just before writing, so edits made while it runs are kept; if the block itself changed meanwhile, it stops. `go.mod` and `go.sum` are not modified: gocutoff works on a temporary copy of them. It gets modules through the `go` command, so `GOPROXY` (including `file://` and `direct`), `GOPRIVATE` and the module cache work as usual.
 
