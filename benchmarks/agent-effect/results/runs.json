@@ -1,0 +1,422 @@
+[
+ {
+  "id": "b2609e",
+  "task": "promunit",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 1
+ },
+ {
+  "id": "ed6ee8",
+  "task": "openapi",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 1
+ },
+ {
+  "id": "87068e",
+  "task": "qdrant",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 1
+ },
+ {
+  "id": "ff9176",
+  "task": "promunit",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 1
+ },
+ {
+  "id": "56825c",
+  "task": "openapi",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 1
+ },
+ {
+  "id": "925fb8",
+  "task": "promunit",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 1
+ },
+ {
+  "id": "c26d84",
+  "task": "qdrant",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 1
+ },
+ {
+  "id": "1cbd97",
+  "task": "openapi",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 1
+ },
+ {
+  "id": "4f07ac",
+  "task": "mcplog",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 1
+ },
+ {
+  "id": "e11a6e",
+  "task": "mcplog",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 1
+ },
+ {
+  "id": "68bc87",
+  "task": "qdrant",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 1
+ },
+ {
+  "id": "33be57",
+  "task": "otellog",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 1
+ },
+ {
+  "id": "12336d",
+  "task": "mcplog",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 1
+ },
+ {
+  "id": "e39ba1",
+  "task": "openapi",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 1
+ },
+ {
+  "id": "36f6b5",
+  "task": "otellog",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 1
+ },
+ {
+  "id": "488b42",
+  "task": "mcplog",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 1
+ },
+ {
+  "id": "7db0a9",
+  "task": "promunit",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 1
+ },
+ {
+  "id": "c69d55",
+  "task": "qdrant",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 1
+ },
+ {
+  "id": "8d2639",
+  "task": "otellog",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 1
+ },
+ {
+  "id": "432312",
+  "task": "otellog",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 1
+ },
+ {
+  "id": "c0beae",
+  "task": "promunit",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 2
+ },
+ {
+  "id": "9bc7ed",
+  "task": "promunit",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 2
+ },
+ {
+  "id": "9d408d",
+  "task": "openapi",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 2
+ },
+ {
+  "id": "a8b03b",
+  "task": "otellog",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 2
+ },
+ {
+  "id": "42abdc",
+  "task": "openapi",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 2
+ },
+ {
+  "id": "c98139",
+  "task": "mcplog",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 2
+ },
+ {
+  "id": "a3a295",
+  "task": "qdrant",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 2
+ },
+ {
+  "id": "474cc0",
+  "task": "qdrant",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 2
+ },
+ {
+  "id": "f55cbb",
+  "task": "openapi",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 2
+ },
+ {
+  "id": "346a69",
+  "task": "otellog",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 2
+ },
+ {
+  "id": "92f82d",
+  "task": "promunit",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 2
+ },
+ {
+  "id": "314a21",
+  "task": "promunit",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 2
+ },
+ {
+  "id": "75d73c",
+  "task": "mcplog",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 2
+ },
+ {
+  "id": "74501a",
+  "task": "qdrant",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 2
+ },
+ {
+  "id": "2a8998",
+  "task": "otellog",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 2
+ },
+ {
+  "id": "e2f9e9",
+  "task": "mcplog",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 2
+ },
+ {
+  "id": "4fef8c",
+  "task": "openapi",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 2
+ },
+ {
+  "id": "1dce87",
+  "task": "qdrant",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 2
+ },
+ {
+  "id": "c4b710",
+  "task": "otellog",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 2
+ },
+ {
+  "id": "ba02cd",
+  "task": "mcplog",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 2
+ },
+ {
+  "id": "1a8926",
+  "task": "openapi",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 3
+ },
+ {
+  "id": "c3aafb",
+  "task": "mcplog",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 3
+ },
+ {
+  "id": "5eb09a",
+  "task": "otellog",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 3
+ },
+ {
+  "id": "d49d8c",
+  "task": "mcplog",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 3
+ },
+ {
+  "id": "47f0d6",
+  "task": "openapi",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 3
+ },
+ {
+  "id": "8cbb7f",
+  "task": "qdrant",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 3
+ },
+ {
+  "id": "7eb344",
+  "task": "promunit",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 3
+ },
+ {
+  "id": "231ac6",
+  "task": "otellog",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 3
+ },
+ {
+  "id": "99c0ad",
+  "task": "promunit",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 3
+ },
+ {
+  "id": "9bc8b1",
+  "task": "qdrant",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 3
+ },
+ {
+  "id": "02a5a6",
+  "task": "otellog",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 3
+ },
+ {
+  "id": "472d45",
+  "task": "otellog",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 3
+ },
+ {
+  "id": "b1b5fa",
+  "task": "qdrant",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 3
+ },
+ {
+  "id": "a311ad",
+  "task": "promunit",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 3
+ },
+ {
+  "id": "052308",
+  "task": "openapi",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 3
+ },
+ {
+  "id": "3cad4d",
+  "task": "openapi",
+  "setting": "tools",
+  "notes": "with",
+  "repeat": 3
+ },
+ {
+  "id": "5e7e45",
+  "task": "mcplog",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 3
+ },
+ {
+  "id": "e7ddc2",
+  "task": "promunit",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 3
+ },
+ {
+  "id": "70a07a",
+  "task": "qdrant",
+  "setting": "tools",
+  "notes": "without",
+  "repeat": 3
+ },
+ {
+  "id": "09d766",
+  "task": "mcplog",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 3
+ }
+]

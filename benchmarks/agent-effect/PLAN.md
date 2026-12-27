@@ -12,7 +12,7 @@ Claude Haiku 5.5, started as a subagent with the Agent tool. models.dev lists it
 
 ## Tasks
 
-Five small Go packages, each with one function to write. Candidates came from running `apidiff` on about 70 popular modules, between the last release before 2026-05-02 and the latest release on 2026-12-27. Modules were kept if an ordinary task touches an incompatible change.
+Five small Go packages, each with one function to write. Candidates came from running `apidiff` on 74 packages of popular modules (48 could be compared in the time available), between the last release before 2026-05-02 and the latest release on 2026-12-27. Modules were kept if an ordinary task touches an incompatible change.
 
 | Task | Module | Change the task touches |
 | --- | --- | --- |
@@ -57,4 +57,17 @@ Reported with 95% Wilson intervals and a two-sided Fisher exact test. The test t
 
 ## Deviations
 
-None yet.
+- The session that prepared this benchmark had no Agent tool, so it could not start workers. No probe and no run had been made when this line was written.
+- With Go 1.24.7 on `PATH`, `gocutoff sync` could not load the baseline of `otellog` and stopped with an error on `openapi`, because the baseline release needs Go 1.25 and the command did not switch toolchains. The notes were therefore generated with Go 1.26.12 on `PATH`. gocutoff itself was not changed, and the notes were not edited. No worker had seen the first set.
+
+## What the notes contain
+
+Checked after generation and before any run. The tasks were not changed afterwards.
+
+| Task | Does the block show the change the task touches? |
+| --- | --- |
+| `qdrant` | Yes, old and new signatures |
+| `otellog` | Yes, but `attribute` is not given with its import path |
+| `openapi` | Partly: the removed helpers are listed, the changed type of `Discriminator.Mapping` is not |
+| `mcplog` | No: `WithLogger` changed its signature but still exists, and changed top-level functions are listed only if the project already uses them. The new option `WithStreamableHTTPLogger` is among the additions left out |
+| `promunit` | Partly: `WithUnit` is listed as removed, but not that units are now always written |

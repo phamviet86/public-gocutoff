@@ -8,7 +8,7 @@ It is for people who let coding agents work on Go modules. An agent writes code 
 
 gocutoff calls no model and needs no API key. It compares two releases of each dependency with the Go type checker.
 
-**What to expect:** an agent that can compile usually finds and fixes such mistakes by itself, so the likely benefit is fewer wasted turns, not a higher success rate. We have not measured either one yet.
+**What to expect:** an agent that can compile usually finds and fixes such mistakes by itself, so the likely benefit is fewer wasted turns, not a higher success rate. We have not measured either one yet: a [benchmark](benchmarks/agent-effect/PLAN.md) is prepared, but no agent has been run on it.
 
 ## Install
 
