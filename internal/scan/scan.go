@@ -53,6 +53,11 @@ type Module struct {
 	Foreign      int                `json:"foreign,omitempty"`    // differences dropped because they concern types of other packages
 }
 
+const noRelease = "the module has no tagged releases to use as a baseline"
+
+// Untagged reports whether the module was skipped for lack of a baseline.
+func (m Module) Untagged() bool { return m.Status == Skipped && m.Reason == noRelease }
+
 // Options control a scan.
 type Options struct {
 	Cutoff     time.Time
@@ -141,7 +146,7 @@ func check(ctx context.Context, p *project.Project, d *project.Dep, opt Options,
 		return fmt.Errorf("listing versions: %w", err)
 	}
 	if len(versions) == 0 {
-		m.Status, m.Reason = Skipped, "the module has no tagged releases to use as a baseline"
+		m.Status, m.Reason = Skipped, noRelease
 		return nil
 	}
 	base, baseTime, err := baseline(ctx, s, d.Path, versions, threshold)
@@ -269,7 +274,7 @@ func compare(ctx context.Context, s *gocmd.Scratch, p *project.Project, d *proje
 	}
 	old := map[string]*types.Package{}
 	if len(present) > 0 {
-		if err := s.Require(ctx, d.Path, base); err != nil {
+		if err := s.Require(ctx, d.Path, base, dir); err != nil {
 			return err
 		}
 		pkgs, err := project.Load(ctx, s.Dir, s.Env, false, "", []string{"-mod=mod"}, present)

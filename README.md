@@ -65,11 +65,26 @@ Other changes to types used in this project:
 - `server.SSEServer.CompleteSseEndpoint`: was `func() string`, now `func() (string, error)`.
 - `server.SSEServer.GetMessageEndpointForClient`: was `func(string) string`, now `func(*http.Request, string) string`.
 
+Changed, but not used in this project yet:
+
+- `mcp.Annotated.Annotations`: was `*struct{Audience []Role; Priority float64}`, now `*Annotations`.
+- `mcp.EmbeddedResource.Annotations`: was `*struct{Audience []Role; Priority float64}`, now `*Annotations`.
+- `mcp.ImageContent.Annotations`: was `*struct{Audience []Role; Priority float64}`, now `*Annotations`.
+- `mcp.ListRootsRequest.Params`: was `struct{Meta *struct{ProgressToken ProgressToken}}`, now `struct{Meta *Meta}`.
+- `mcp.NewProgressNotification`: was `func(ProgressToken, float64, *float64) ProgressNotification`, now `func(ProgressToken, float64, *float64, *string) ProgressNotification`.
+- `mcp.PingRequest.Params`: was `struct{Meta *struct{ProgressToken ProgressToken}}`, now `struct{Meta *Meta}`.
+- `mcp.ProgressNotification.Params`: was `struct{ProgressToken ProgressToken; Progress float64; Total float64}`, now `struct{ProgressToken ProgressToken; Progress float64; Total float64; Message string}`.
+- `mcp.Request.Params`: was `struct{Meta *struct{ProgressToken ProgressToken}}`, now `struct{Meta *Meta}`.
+- `mcp.RequestId`: was `interface{...}`, now `struct{...}`.
+- `mcp.Resource.Annotations`: was `*struct{Audience []Role; Priority float64}`, now `*Annotations`.
+- `mcp.ResourceTemplate.Annotations`: was `*struct{Audience []Role; Priority float64}`, now `*Annotations`.
+- `mcp.TextContent.Annotations`: was `*struct{Audience []Role; Priority float64}`, now `*Annotations`.
+
 Added since the baseline:
 
 - `github.com/mark3labs/mcp-go/mcp`: `CallToolRequest.BindArguments`, `CallToolRequest.GetArguments`, `CallToolRequest.GetBool`, `CallToolRequest.GetBoolSlice`, `CallToolRequest.GetFloat`, `CallToolRequest.GetFloatSlice`, `CallToolRequest.GetInt`, `CallToolRequest.GetIntSlice`, `CallToolRequest.GetRawArguments`, `CallToolRequest.GetString`, `CallToolRequest.GetStringSlice`, `CallToolRequest.RequireBool`
 
-Notes left out: 96 more added symbols not listed. Run `gocutoff scan --cutoff 2025-05-15 --margin-days 30 --all` to see everything.
+Notes left out: 1 more differences in symbols not used here; 96 more added symbols not listed. Run `gocutoff scan --cutoff 2025-05-15 --margin-days 30 --all` to see everything.
 <!-- gocutoff:end -->
 ````
 
@@ -108,7 +123,8 @@ Notes left out: 96 more added symbols not listed. Run `gocutoff scan --cutoff 20
 - The same, but an older major version existed (`example.com/m` before `example.com/m/v2`): the note names the major version the model may know. The two majors are not compared.
 - Pseudo-versions are dated by their commit time.
 - A module replaced by a fork or a local directory is compared with the baseline of the original module.
-- A module that cannot be looked up or loaded is reported, and the others are still checked.
+- A module that cannot be looked up or loaded is reported, and the others are still checked. If anything was not checked, the notes do not say that nothing changed.
+- If a baseline needs a newer Go version than yours, the `go` command switches to it, which can download a toolchain. With `GOTOOLCHAIN=local` it cannot, and the error names the version.
 
 **Comparison.** [golang.org/x/exp/apidiff](https://pkg.go.dev/golang.org/x/exp/apidiff) compares the packages you import, and other packages of the same modules whose types your code uses, for example through an alias. gocutoff also compares package names and type parameters, which apidiff leaves out in part. It then keeps, in this order:
 
@@ -116,7 +132,10 @@ Notes left out: 96 more added symbols not listed. Run `gocutoff scan --cutoff 20
 2. modules and packages that are new to the model;
 3. top-level symbols removed from packages you import. Code that compiles cannot refer to these, but an agent might;
 4. removed or changed fields and methods of types that your code uses;
-5. added symbols, at most 12 per module.
+5. unused functions, methods and fields that still exist with another type. If such a function has a new result type, the note also names added functions that return the old one and end in the same word;
+6. added symbols, at most 12 per module.
+
+For types that your code does not use, removed fields and methods are only counted. So are changed constant values. `scan --all` shows them.
 
 **Size.** One token is counted as four bytes, rounded up. This is a rough estimate. Notes are added in the order above until the next one would exceed `--max-tokens`, and the block says how many were left out. The fixed text around the notes is written even if it exceeds a very small limit.
 

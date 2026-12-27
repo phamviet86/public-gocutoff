@@ -322,7 +322,7 @@ func printText(w io.Writer, s notes.Settings, threshold string, res *scan.Result
 		default:
 			fmt.Fprintf(w, "%s: %s: %s\n", version, m.Status, oneLine(m.Reason))
 		}
-		if m.Status == scan.Compared && len(m.Changes) == 0 {
+		if m.Status == scan.Compared && len(m.Changes) == 0 && m.Unresolved+m.Foreign == 0 {
 			fmt.Fprintln(w, "  no relevant API changes")
 		}
 		for _, g := range groups {
@@ -386,18 +386,33 @@ func (o *options) build(ctx context.Context, doc *notes.Doc, stderr io.Writer) (
 
 // failures counts the modules that could not be checked and that the existing
 // block does not already list as such.
-func failures(res *scan.Result, block string) (failed, unexpected int) {
+func failures(res *scan.Result, block string) (unexpected int) {
 	_, known, _ := strings.Cut(block, "\nNot checked because of an error: ")
 	known, _, _ = strings.Cut(known, "\n")
 	for _, m := range res.Modules {
 		if m.Status == scan.Failed {
-			failed++
 			if !strings.Contains(known, "`"+m.Path+"`") {
 				unexpected++
 			}
 		}
 	}
-	return failed, unexpected
+	return unexpected
+}
+
+// nothingChecked reports whether errors kept every imported dependency from
+// being checked.
+func nothingChecked(res *scan.Result) bool {
+	failed := false
+	for _, m := range res.Modules {
+		switch m.Status {
+		case scan.Failed:
+			failed = true
+		case scan.Skipped:
+		default:
+			return false
+		}
+	}
+	return failed
 }
 
 func runSync(ctx context.Context, o *options, stdout, stderr io.Writer) (int, error) {
@@ -410,7 +425,7 @@ func runSync(ctx context.Context, o *options, stdout, stderr io.Writer) (int, er
 	if err != nil {
 		return 0, err
 	}
-	if failed, _ := failures(res, ""); failed > 0 && failed == len(res.Modules) {
+	if nothingChecked(res) {
 		return 0, fmt.Errorf("no dependency could be checked; %s was not changed", path)
 	}
 	changed, err := o.writeBlock(before, block)
@@ -444,7 +459,7 @@ func runStatus(ctx context.Context, o *options, stdout, stderr io.Writer) (int, 
 		fmt.Fprintf(stdout, "%s is current\n", path)
 		return exitOK, nil
 	}
-	if _, unexpected := failures(res, have); unexpected > 0 {
+	if unexpected := failures(res, have); unexpected > 0 {
 		return 0, fmt.Errorf("cannot tell whether %s is current: %d dependencies could not be checked", path, unexpected)
 	}
 	fmt.Fprintf(stdout, "%s is stale, run gocutoff sync\n", path)

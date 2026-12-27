@@ -10,12 +10,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	gover "go/version"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/mod/modfile"
 )
 
 // Module is the part of `go list -m -json` output that gocutoff uses.
@@ -61,9 +64,18 @@ func Run(ctx context.Context, dir string, env []string, args ...string) ([]byte,
 		if msg == "" {
 			msg = err.Error()
 		}
-		return out.Bytes(), errors.New(msg)
+		return out.Bytes(), failure(msg)
 	}
 	return out.Bytes(), nil
+}
+
+// failure is an error with the message of the go command. If the go command
+// is too old and may not switch toolchains, it adds what to do.
+func failure(msg string) error {
+	if strings.Contains(msg, "requires go >= ") {
+		msg += "; put a newer Go on PATH or set GOTOOLCHAIN=auto"
+	}
+	return errors.New(msg)
 }
 
 // DecodeModules parses the concatenated JSON objects printed by go list -m -json.
@@ -86,6 +98,8 @@ func DecodeModules(data []byte) ([]Module, error) {
 type Scratch struct {
 	Dir string
 	Env []string
+
+	need string // go directive of the required module, if any
 }
 
 // NewScratch creates a scratch module in a new temporary directory.
@@ -102,8 +116,16 @@ func NewScratch(ctx context.Context) (*Scratch, error) {
 	return s, nil
 }
 
-// Require makes path@version the only requirement of the scratch module.
-func (s *Scratch) Require(ctx context.Context, path, version string) error {
+// Require makes path@version, unpacked in dir, the only requirement of the
+// scratch module. If that release needs a newer Go version than the go command
+// has, the scratch module asks for it, so that the go command switches
+// toolchains as far as GOTOOLCHAIN allows.
+func (s *Scratch) Require(ctx context.Context, path, version, dir string) error {
+	if data, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
+		if mf, err := modfile.ParseLax("go.mod", data, nil); err == nil && mf.Go != nil {
+			s.need = mf.Go.Version
+		}
+	}
 	return s.write(ctx, fmt.Sprintf("\nrequire %s %s\n", path, version))
 }
 
@@ -117,6 +139,9 @@ func (s *Scratch) write(ctx context.Context, extra string) error {
 	v, _, _ = strings.Cut(v, "-")
 	if v == "" || v[0] < '0' || v[0] > '9' {
 		v = "1.24"
+	}
+	if gover.Compare("go"+s.need, "go"+v) > 0 {
+		v = s.need
 	}
 	return os.WriteFile(filepath.Join(s.Dir, "go.mod"),
 		[]byte("module gocutoff.invalid/scratch\n\ngo "+v+"\n"+extra), 0o644)
@@ -176,7 +201,7 @@ func (s *Scratch) Download(ctx context.Context, path, version string) (string, e
 	out, err := Run(ctx, s.Dir, s.Env, "mod", "download", "-json", path+"@"+version)
 	var m struct{ Dir, Error string }
 	if jerr := json.Unmarshal(out, &m); jerr == nil && m.Error != "" {
-		return "", errors.New(m.Error)
+		return "", failure(m.Error)
 	}
 	if err != nil {
 		return "", err

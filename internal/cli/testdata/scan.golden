@@ -12,6 +12,8 @@ example.test/lib v1.1.0 (2024-05-01) -> v1.3.0 (2024-09-01)
     changed lib.Handler.Stop: method added to the interface; implementations need it
   changed or removed, not used here:
     removed lib.Gone
+    changed lib.Unrelated.A: was `int`, now `string`
+    changed lib.Unused: was `func(int)`, now `func(string)`
   added:
     added lib.Option
     added package example.test/lib/newpkg
@@ -24,4 +26,4 @@ example.test/stable v1.0.0 (2023-01-01): released before the threshold
 
 example.test/untagged v0.0.0-20241001000000-abcdefabcdef: skipped: the module has no tagged releases to use as a baseline
 
-2 more differences hidden, use --all to show them
+1 more differences hidden, use --all to show them

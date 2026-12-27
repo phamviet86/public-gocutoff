@@ -29,7 +29,16 @@ Other changes to types used in this project:
 - `lib.Client.Retries`: was `int`, now `uint`.
 - `lib.Handler.Stop`: method added to the interface; implementations need it.
 
+Changed, but not used in this project yet:
+
+- `lib.Unrelated.A`: was `int`, now `string`.
+- `lib.Unused`: was `func(int)`, now `func(string)`.
+
 Added since the baseline:
 
 - `example.test/lib`: `Option`, `Client.Ping`, `Fresh`
+
+Not checked because there is no tagged release: `example.test/untagged`.
+
+Notes left out: 1 more differences in symbols not used here. Run `gocutoff scan --cutoff 2024-05-31 --margin-days 30 --all` to see everything.
 <!-- gocutoff:end -->

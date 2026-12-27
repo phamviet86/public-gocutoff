@@ -5,6 +5,7 @@ package notes
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -32,6 +33,7 @@ const (
 	secNew
 	secRemoved
 	secMember
+	secChanged
 	secAdded
 	secCount
 )
@@ -39,6 +41,7 @@ const (
 var titles = [secCount]string{
 	secUsed:    "Changed or removed, and used in this project:",
 	secMember:  "Other changes to types used in this project:",
+	secChanged: "Changed, but not used in this project yet:",
 	secNew:     "New to the model as a whole:",
 	secRemoved: "Removed from packages imported here:",
 	secAdded:   "Added since the baseline:",
@@ -50,40 +53,52 @@ type item struct {
 	module  int
 	group   string
 	text    string
+	paths   []string // import paths of packages that the text names
+}
+
+// left counts notes that are not in the block, by reason.
+type left struct {
+	omitted  int // over the size limit
+	unlisted int // more than MaxAdded added symbols
+	hidden   int // incompatible, but unlikely to matter
 }
 
 // Render builds the block. Notes are taken in order of likely harm until the
 // next one would push the block over s.MaxTokens; the rest are counted. The
 // fixed text around the notes is always written, even over the limit.
 func Render(res *scan.Result, s Settings) string {
-	items, unlisted := collect(res)
-	if all := render(res, s, items, 0, unlisted); Tokens(all) <= s.MaxTokens {
+	items, l := collect(res)
+	if all := render(res, s, items, l); Tokens(all) <= s.MaxTokens {
 		return all
 	}
 	// Rendered length grows with the number of notes, so search for the limit.
-	n := sort.Search(len(items), func(n int) bool {
-		return Tokens(render(res, s, items[:n+1], len(items)-n-1, unlisted)) > s.MaxTokens
-	})
-	return render(res, s, items[:n], len(items)-n, unlisted)
+	first := func(n int) string {
+		l.omitted = len(items) - n
+		return render(res, s, items[:n], l)
+	}
+	return first(sort.Search(len(items), func(n int) bool { return Tokens(first(n+1)) > s.MaxTokens }))
 }
 
-func collect(res *scan.Result) (items []item, unlisted int) {
+func collect(res *scan.Result) (items []item, l left) {
 	ref := refs(res)
 	for i, m := range res.Modules {
 		switch m.Status {
 		case scan.NewMajor:
-			items = append(items, item{secNew, i, "", fmt.Sprintf("%s %s: new major version, the model knows %s at best; do not assume the older major's API or import path.", code(m.Path), current(m), code(m.KnownMajor))})
+			items = append(items, item{section: secNew, module: i, text: fmt.Sprintf("%s %s: new major version, the model knows %s at best; do not assume the older major's API or import path.", code(m.Path), current(m), code(m.KnownMajor))})
 		case scan.NewModule:
-			items = append(items, item{secNew, i, "", fmt.Sprintf("%s %s: no release is old enough for the model to know it.", code(m.Path), current(m))})
+			items = append(items, item{section: secNew, module: i, text: fmt.Sprintf("%s %s: no release is old enough for the model to know it.", code(m.Path), current(m))})
 		}
 		added := 0
 		for _, c := range m.Changes {
 			if !c.Relevant() {
+				if !c.Compatible && c.Relation == apichange.Imported {
+					l.hidden++
+				}
 				continue
 			}
 			if c.Kind == apichange.Added && c.Symbol != "" {
 				if added++; added > MaxAdded {
-					unlisted++
+					l.unlisted++
 					continue
 				}
 			}
@@ -91,27 +106,46 @@ func collect(res *scan.Result) (items []item, unlisted int) {
 		}
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].section < items[j].section })
-	return items, unlisted
+	return items, l
 }
 
 func note(c apichange.Change, module int, ref map[string]string) item {
 	if c.Symbol == "" {
 		if c.Kind != apichange.Added {
-			return item{secUsed, module, "", fmt.Sprintf("package %s: %s.", code(c.Package), Describe(c))}
+			return item{section: secUsed, module: module, text: fmt.Sprintf("package %s: %s.", code(c.Package), Describe(c))}
 		}
-		return item{secNew, module, "", fmt.Sprintf("package %s: not in the baseline release.", code(c.Package))}
+		return item{section: secNew, module: module, text: fmt.Sprintf("package %s: not in the baseline release.", code(c.Package))}
 	}
 	switch {
 	case c.Kind == apichange.Added:
-		return item{secAdded, module, c.Package, code(c.Symbol)}
-	case c.Relation == apichange.Imported:
-		return item{secRemoved, module, c.Package, code(c.Symbol)}
+		return item{section: secAdded, module: module, group: c.Package, text: code(c.Symbol)}
+	case c.Relation == apichange.Imported && c.Kind == apichange.Removed:
+		return item{section: secRemoved, module: module, group: c.Package, text: code(c.Symbol)}
 	}
 	section := secUsed
-	if c.Relation == apichange.Member {
+	switch c.Relation {
+	case apichange.Member:
 		section = secMember
+	case apichange.Imported:
+		section = secChanged
 	}
-	return item{section, module, "", code(ref[c.Package]+"."+c.Symbol) + ": " + Describe(c) + "."}
+	text := Describe(c)
+	return item{section: section, module: module, text: code(ref[c.Package]+"."+c.Symbol) + ": " + text + ".", paths: newPaths(c, text)}
+}
+
+// newPaths lists the packages of other modules or directories that the new
+// type of c needs and that text only gives by name. The standard library is
+// left out.
+func newPaths(c apichange.Change, text string) (paths []string) {
+	for _, q := range qualified.FindAllString(c.To, -1) {
+		path := strings.TrimPrefix(strings.TrimSuffix(q, "."), "...")
+		first, _, _ := strings.Cut(path, "/")
+		name := c.Names[path]
+		if name != "" && path != c.Package && strings.Contains(first, ".") && !strings.Contains(text, path+".") && strings.Contains(text, name+".") {
+			paths = append(paths, path)
+		}
+	}
+	return paths
 }
 
 // refs maps each package to its name, or to its import path if two reported
@@ -137,7 +171,7 @@ func refs(res *scan.Result) map[string]string {
 	return ref
 }
 
-func render(res *scan.Result, s Settings, items []item, omitted, unlisted int) string {
+func render(res *scan.Result, s Settings, items []item, l left) string {
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	line("%s", Begin)
@@ -146,7 +180,7 @@ func render(res *scan.Result, s Settings, items []item, omitted, unlisted int) s
 	line("")
 	line("Generated by gocutoff from an API diff; do not edit. Code written from memory may use the old API below. Check with `go doc <package>.<Symbol>`.")
 
-	if len(items) == 0 && omitted == 0 {
+	if len(items) == 0 && l.omitted == 0 && allChecked(res) {
 		line("")
 		line("No relevant API changes found in the direct dependencies.")
 	}
@@ -188,29 +222,65 @@ func render(res *scan.Result, s Settings, items []item, omitted, unlisted int) s
 			line("\n%s\n\n%s", titles[sec], strings.Join(lines, "\n"))
 		}
 	}
-	var failed []string
-	for _, m := range res.Modules {
-		if m.Status == scan.Failed {
-			failed = append(failed, code(m.Path))
+	var paths []string
+	for _, it := range items {
+		paths = append(paths, it.paths...)
+	}
+	if len(paths) > 0 {
+		sort.Strings(paths)
+		paths = slices.Compact(paths)
+		for i, p := range paths {
+			paths[i] = code(p)
 		}
+		line("")
+		line("Import paths of other packages in the new types: %s.", strings.Join(paths, ", "))
+	}
+	var failed, untagged []string
+	dropped := 0
+	for _, m := range res.Modules {
+		switch {
+		case m.Status == scan.Failed:
+			failed = append(failed, code(m.Path))
+		case m.Untagged():
+			untagged = append(untagged, code(m.Path))
+		}
+		dropped += m.Unresolved + m.Foreign
 	}
 	if len(failed) > 0 {
 		line("")
 		line("Not checked because of an error: %s.", strings.Join(failed, ", "))
 	}
-	if omitted+unlisted > 0 {
+	if len(untagged) > 0 {
+		line("")
+		line("Not checked because there is no tagged release: %s.", strings.Join(untagged, ", "))
+	}
+	if dropped > 0 {
+		line("")
+		line("Differences that could not be compared: %d.", dropped)
+	}
+	if l != (left{}) {
 		var parts []string
-		if omitted > 0 {
-			parts = append(parts, fmt.Sprintf("%d omitted to stay within %d tokens", omitted, s.MaxTokens))
+		if l.omitted > 0 {
+			parts = append(parts, fmt.Sprintf("%d omitted to stay within %d tokens", l.omitted, s.MaxTokens))
 		}
-		if unlisted > 0 {
-			parts = append(parts, fmt.Sprintf("%d more added symbols not listed", unlisted))
+		if l.hidden > 0 {
+			parts = append(parts, fmt.Sprintf("%d more differences in symbols not used here", l.hidden))
+		}
+		if l.unlisted > 0 {
+			parts = append(parts, fmt.Sprintf("%d more added symbols not listed", l.unlisted))
 		}
 		line("")
 		line("Notes left out: %s. Run `gocutoff scan --cutoff %s --margin-days %d --all` to see everything.", strings.Join(parts, "; "), s.Cutoff, s.MarginDays)
 	}
 	b.WriteString(End)
 	return b.String()
+}
+
+// allChecked reports whether finding nothing means that there is nothing.
+func allChecked(res *scan.Result) bool {
+	return !slices.ContainsFunc(res.Modules, func(m scan.Module) bool {
+		return m.Status == scan.Failed || m.Untagged() || m.Unresolved+m.Foreign > 0
+	})
 }
 
 func current(m scan.Module) string {
@@ -242,6 +312,18 @@ func span(s string, limit int) string {
 
 // Describe says what happened to a symbol, without naming it.
 func Describe(c apichange.Change) string {
+	text := describe(c)
+	if len(c.Similar) > 0 {
+		names := make([]string, len(c.Similar))
+		for i, n := range c.Similar {
+			names[i] = code(n)
+		}
+		text += "; new, with the old result type: " + strings.Join(names, ", ")
+	}
+	return text
+}
+
+func describe(c apichange.Change) string {
 	words, name := c.Describe()
 	if c.From != "" {
 		from, to := shorten(c.From, c.Names), shorten(c.To, c.Names)

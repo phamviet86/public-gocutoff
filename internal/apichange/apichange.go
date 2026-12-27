@@ -4,12 +4,14 @@ package apichange
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"os"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
 
 	"golang.org/x/exp/apidiff"
 )
@@ -48,6 +50,8 @@ type Change struct {
 	Detail      string   `json:"detail,omitempty"` // apidiff wording, without the symbol
 	From        string   `json:"from,omitempty"`
 	To          string   `json:"to,omitempty"`
+	// Similar names added functions that return what this one no longer does.
+	Similar []string `json:"similar,omitempty"`
 
 	// Names maps the import paths in From and To to package names.
 	Names map[string]string `json:"-"`
@@ -131,8 +135,55 @@ func Diff(old, new *types.Package) (changes []Change, skipped Skipped, err error
 	importNames(new, names, visited)
 	for i := range changes {
 		changes[i].Package, changes[i].PackageName, changes[i].Names = new.Path(), new.Name(), names
+		if changes[i].Kind == Changed {
+			changes[i].Similar = similar(old, new, changes[i].Symbol)
+		}
 	}
 	return changes, skipped, nil
+}
+
+// similar finds added functions that may do what the changed function name did
+// before. They return the old result type and end in the same word, as in
+// WithLogger and WithHTTPLogger.
+func similar(old, new *types.Package, name string) (names []string) {
+	was := result(old, name)
+	if was == "" || was == result(new, name) {
+		return nil
+	}
+	for _, n := range new.Scope().Names() {
+		if token.IsExported(n) && old.Scope().Lookup(n) == nil && result(new, n) == was && lastWord(n) == lastWord(name) {
+			names = append(names, n)
+		}
+	}
+	if len(names) > maxSimilar {
+		return nil // too common a pattern to point anywhere
+	}
+	return names
+}
+
+const maxSimilar = 3
+
+// result returns the first result type of a function if it is a named type of
+// pkg, or "".
+func result(pkg *types.Package, name string) string {
+	fn, ok := pkg.Scope().Lookup(name).(*types.Func)
+	if !ok || fn.Signature().Results().Len() == 0 {
+		return ""
+	}
+	t := fn.Signature().Results().At(0).Type()
+	base := t
+	if ptr, ok := t.(*types.Pointer); ok {
+		base = ptr.Elem()
+	}
+	if n, ok := base.(*types.Named); !ok || n.Obj().Pkg() != pkg {
+		return ""
+	}
+	return t.String()
+}
+
+// lastWord returns the last word of a camel case name.
+func lastWord(name string) string {
+	return name[max(0, strings.LastIndexFunc(name, unicode.IsUpper)):]
 }
 
 // importNames collects the names of pkg and of everything it imports.
@@ -266,7 +317,10 @@ func (c Change) IsMember() bool { return strings.Contains(c.Symbol, ".") }
 //
 // Code that compiles cannot refer to a removed top-level symbol, so filtering
 // strictly on use would hide every such removal. Those stay, in their own
-// group, because old code samples are likely to use them.
+// group, because old code samples are likely to use them. The same holds for
+// unused functions, methods and fields whose type changed. For types that the
+// project does not use, removed members, changed constant values and lost
+// comparability are left out.
 func (c Change) Relevant() bool {
 	switch {
 	case c.Kind == Changed && c.Compatible:
@@ -275,8 +329,10 @@ func (c Change) Relevant() bool {
 		return false
 	case c.Relation != Imported:
 		return true
+	case c.Kind == Changed:
+		return c.Detail == detailIface || c.From != "" && c.Detail != detailValue
 	default:
-		return c.Kind != Changed && !c.IsMember()
+		return !c.IsMember()
 	}
 }
 

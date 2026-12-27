@@ -76,3 +76,17 @@ Checked after generation and before any run. The tasks were not changed afterwar
 | `openapi` | Partly: the removed helpers are listed, the changed type of `Discriminator.Mapping` is not |
 | `mcplog` | No: `WithLogger` changed its signature but still exists, and changed top-level functions are listed only if the project already uses them. The new option `WithStreamableHTTPLogger` is among the additions left out |
 | `promunit` | Partly: `WithUnit` is listed as removed, but not that units are now always written |
+
+## Round 2
+
+Written after round 1 and before any run of round 2.
+
+Round 1 showed two gaps in gocutoff: the notes for `openapi` and `mcplog` left out the change that every answer got wrong. gocutoff was then changed to list unused functions, methods and fields whose type changed, and to name an added function that returns the old result type and ends in the same word.
+
+**Round 2 is not independent evidence.** The tool was changed because of these two tasks, and the second change was written with the `mcplog` task in view. Round 2 only checks that the new notes reach the agent and that it can use them. Its runs are not pooled with round 1 and do not count towards the question at the top.
+
+- Tasks: `openapi` and `mcplog`, unchanged, with the same hidden tests, graded the same way.
+- Conditions: with and without notes, three runs each, 12 in total, in one random order.
+- Setting: oneshot only, with the agent of the last 14 runs of round 1, which has only the Read and Edit tools. Each prompt lists the files in the folder.
+- Notes: generated with the changed gocutoff, not edited, saved in `results/round2/notes`.
+- Reported: passes per task and condition, without a significance test. No result is dropped.

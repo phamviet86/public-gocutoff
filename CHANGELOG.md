@@ -20,3 +20,12 @@ First version.
 - Removed symbols come before changed members that the project does not use.
 - Differences in types of other modules are counted in a warning.
 - A failed write to standard output gives exit code 2.
+
+### Changed after the first benchmark
+
+- Unused functions, methods and fields whose type changed are listed, after the changes to symbols in use. The other differences in unused symbols are counted.
+- A note on a function with a new result type names added functions that return the old one.
+- The import paths of other packages in new types are given.
+- A baseline that needs a newer Go version is loaded with that version if `GOTOOLCHAIN` allows it.
+- The notes no longer say that nothing changed if a dependency was not checked, and they name dependencies without a tagged release.
+- `sync` keeps the old notes if every dependency that is not skipped fails.

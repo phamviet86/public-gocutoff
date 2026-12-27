@@ -311,3 +311,76 @@ func TestTypesOfPackagesThatAreNotImported(t *testing.T) {
 		t.Errorf("unused symbols of a package that is not imported are listed:\n%s", block)
 	}
 }
+
+// The benchmark in benchmarks/agent-effect showed the following gaps.
+
+const useDep = "package main\n\nimport \"example.test/dep\"\n\nfunc main() { dep.Use() }\n"
+
+func TestChangesToSymbolsNotUsedYet(t *testing.T) {
+	const same = "func Use() {}\n\ntype Option func()\ntype ServerOption func()\ntype Ref string\n"
+	dir := depProject(t,
+		map[string]string{"d.go": "package dep\n\n" + same + "type M map[string]Ref\ntype D struct{ Mapping M; Gone int }\nfunc WithLogger(string) Option { return nil }\n"},
+		map[string]string{"d.go": "package dep\n\n" + same + "type D struct{ Mapping map[string]Ref }\nfunc WithLogger(int) ServerOption { return nil }\nfunc WithHTTPLogger(int) Option { return nil }\nfunc WithOther() Option { return nil }\n"},
+		useDep)
+	block := syncBlock(t, dir)
+	for _, want := range []string{
+		"Changed, but not used in this project yet:",
+		"- `dep.D.Mapping`: was `M`, now `map[string]Ref`.",
+		"- `dep.WithLogger`: was `func(string) Option`, now `func(int) ServerOption`; new, with the old result type: `WithHTTPLogger`.",
+		"1 more differences in symbols not used here",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("%q missing in\n%s", want, block)
+		}
+	}
+
+	// Under a tight limit, these go before the changes that matter more.
+	block = syncBlock(t, dir, "--max-tokens", "200")
+	if strings.Contains(block, "WithLogger") || !strings.Contains(block, "omitted to stay within 200 tokens") {
+		t.Errorf("limit ignored:\n%s", block)
+	}
+}
+
+func TestImportPathOfReplacementPackage(t *testing.T) {
+	dir := depProject(t,
+		map[string]string{"d.go": "package dep\n\nfunc Use(string) {}\n", "attr/v2/a.go": "package attr\n\ntype KV struct{}\n"},
+		map[string]string{"d.go": "package dep\n\nimport \"example.test/dep/attr/v2\"\n\nfunc Use(...attr.KV) {}\n", "attr/v2/a.go": "package attr\n\ntype KV struct{}\n"},
+		useDep)
+	block := syncBlock(t, dir)
+	if !strings.Contains(block, "now `func(...attr.KV)`") || !strings.Contains(block, "Import paths of other packages in the new types: `example.test/dep/attr/v2`.") {
+		t.Errorf("import path missing in\n%s", block)
+	}
+}
+
+func TestBaselineNeedsNewerGo(t *testing.T) {
+	const needsNewer = "module example.test/dep\n\ngo 1.999\n"
+	dir := depProject(t,
+		map[string]string{"go.mod": needsNewer, "d.go": "package dep\n\nfunc Use() {}\n"},
+		map[string]string{"d.go": "package dep\n\nfunc Use() {}\n"},
+		useDep)
+	_, stderr := run(t, exitError, "sync", testCutoff, dir)
+	if !strings.Contains(stderr, "example.test/dep@v1.0.0 requires go >= 1.999") || !strings.Contains(stderr, "GOTOOLCHAIN=auto") {
+		t.Errorf("the needed Go version is not explained: %s", stderr)
+	}
+
+	// Next to a dependency that could be checked, the notes are written, but
+	// must not say that nothing changed. A skipped one does not count.
+	write(t, filepath.Join(dir, "go.mod"), "module example.test/app\n\ngo 1.24\n\nrequire (\n\texample.test/dep v1.1.0\n\texample.test/stable v1.0.0\n)\n")
+	run(t, exitError, "sync", testCutoff, dir)
+	write(t, filepath.Join(dir, "main.go"), "package main\n\nimport (\n\t\"example.test/dep\"\n\t\"example.test/stable\"\n)\n\nfunc main() { dep.Use(); stable.A() }\n")
+	block := syncBlock(t, dir)
+	if strings.Contains(block, "No relevant API changes") || !strings.Contains(block, "Not checked because of an error: `example.test/dep`.") {
+		t.Errorf("wrong claim in\n%s", block)
+	}
+}
+
+func TestUntaggedDependencyIsNotReportedAsUnchanged(t *testing.T) {
+	dir := newProject(t, map[string]string{
+		"go.mod":  "module example.test/app\n\ngo 1.24\n\nrequire example.test/untagged v0.0.0-20241001000000-abcdefabcdef\n",
+		"main.go": "package main\n\nimport \"example.test/untagged\"\n\nfunc main() { untagged.A() }\n",
+	})
+	block := syncBlock(t, dir)
+	if strings.Contains(block, "No relevant API changes") || !strings.Contains(block, "no tagged release: `example.test/untagged`.") {
+		t.Errorf("wrong claim in\n%s", block)
+	}
+}

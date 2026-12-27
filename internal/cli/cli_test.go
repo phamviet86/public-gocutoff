@@ -35,7 +35,7 @@ type Client struct {
 }
 
 type Handler interface{ Handle(string) }
-type Unrelated struct{ A int }
+type Unrelated struct{ A, B int }
 
 func NewClient(name string) *Client        { return nil }
 func (c *Client) Do(path string) error     { return nil }
@@ -380,12 +380,14 @@ func TestScan(t *testing.T) {
 	if lib.Baseline != "v1.1.0" {
 		t.Errorf("baseline = %s, want v1.1.0", lib.Baseline)
 	}
-	if find(lib, "Unused") != nil || find(lib, "Unrelated.A") != nil {
-		t.Error("changes to unused symbols are shown without --all")
+	if find(lib, "Unused") == nil || find(lib, "Unrelated.A") == nil {
+		t.Error("changed types of unused symbols are not shown")
 	}
-	all := scanJSON(t, testCutoff, "--all", dir)["example.test/lib"]
-	if find(all, "Unused") == nil || find(all, "Unrelated.A") == nil {
-		t.Error("--all hides changes to unused symbols")
+	if find(lib, "Unrelated.B") != nil {
+		t.Error("a removed field of an unused type is shown without --all")
+	}
+	if all := scanJSON(t, testCutoff, "--all", dir)["example.test/lib"]; find(all, "Unrelated.B") == nil {
+		t.Error("--all hides a removed field")
 	}
 	text, _ := run(t, exitOK, "scan", testCutoff, dir)
 	golden(t, "scan.golden", text)
