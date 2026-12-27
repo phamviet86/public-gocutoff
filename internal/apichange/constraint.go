@@ -9,13 +9,17 @@ import (
 // apidiff ignores the type parameters of functions, and compares constraints
 // of types by their methods only, so a change from any to comparable or to a
 // union goes unnoticed. typeParams compares the type parameter lists of every
-// exported function and type.
+// exported function, type and alias, and the types that exported constraint
+// interfaces accept.
 func typeParams(old, new *types.Package) []Change {
 	var out []Change
 	for _, name := range old.Scope().Names() {
 		o, n := old.Scope().Lookup(name), new.Scope().Lookup(name)
 		if !o.Exported() || n == nil {
 			continue
+		}
+		if c, ok := constraintChange(o, n, old, new); ok {
+			out = append(out, c)
 		}
 		ol, ok1 := paramList(o)
 		nl, ok2 := paramList(n)
@@ -26,10 +30,39 @@ func typeParams(old, new *types.Package) []Change {
 		if !differs {
 			continue
 		}
-		out = append(out, Change{Symbol: name, Kind: Changed, Compatible: !breaking,
-			From: listString(ol, old), To: listString(nl, new)})
+		c := Change{Symbol: name, Kind: Changed, Compatible: !breaking, From: listString(ol, old, nil), To: listString(nl, new, nil)}
+		if c.From == c.To {
+			// Same names with another meaning, so write out what they accept.
+			c.From, c.To = listString(ol, old, nl), listString(nl, new, ol)
+		}
+		if c.From == c.To {
+			c.From, c.To, c.Detail = "", "", detailConstraint
+		}
+		out = append(out, c)
 	}
 	return out
+}
+
+// constraintChange compares what two versions of an interface accept as a type
+// argument. Methods are left to apidiff. Accepting more types can break generic
+// code that uses the interface as its own constraint, so any change counts.
+func constraintChange(o, n types.Object, old, new *types.Package) (Change, bool) {
+	_, ok1 := o.(*types.TypeName)
+	_, ok2 := n.(*types.TypeName)
+	if !ok1 || !ok2 || !types.IsInterface(o.Type()) || !types.IsInterface(n.Type()) {
+		return Change{}, false
+	}
+	so, sn := setOf(o.Type()), setOf(n.Type())
+	from, to := so.describe(old), sn.describe(new)
+	so.methods, sn.methods = nil, nil
+	if so.accepts(sn) && sn.accepts(so) {
+		return Change{}, false
+	}
+	c := Change{Symbol: o.Name(), Kind: Changed, From: from, To: to}
+	if from == to {
+		c.From, c.To, c.Detail = "", "", detailConstraint
+	}
+	return c, true
 }
 
 func paramList(obj types.Object) (*types.TypeParamList, bool) {
@@ -37,23 +70,40 @@ func paramList(obj types.Object) (*types.TypeParamList, bool) {
 	case *types.Func:
 		return obj.Signature().TypeParams(), true
 	case *types.TypeName:
-		if n, ok := obj.Type().(*types.Named); ok && !obj.IsAlias() {
-			return n.TypeParams(), true
+		switch t := obj.Type().(type) {
+		case *types.Alias:
+			return t.TypeParams(), true
+		case *types.Named:
+			if !obj.IsAlias() {
+				return t.TypeParams(), true
+			}
 		}
 	}
 	return nil, false
 }
 
-func listString(l *types.TypeParamList, pkg *types.Package) string {
+// listString writes a type parameter list. A constraint that accepts other
+// types than the one in the same place of other is written out.
+func listString(l *types.TypeParamList, pkg *types.Package, other *types.TypeParamList) string {
 	if l.Len() == 0 {
 		return "no type parameters"
 	}
 	parts := make([]string, l.Len())
 	for i := range parts {
 		tp := l.At(i)
-		parts[i] = tp.Obj().Name() + " " + tags.ReplaceAllString(types.TypeString(tp.Constraint(), types.RelativeTo(pkg)), "")
+		text := typeString(tp.Constraint(), pkg)
+		if other != nil && i < other.Len() {
+			if s, o := setOf(tp.Constraint()), setOf(other.At(i).Constraint()); !s.accepts(o) || !o.accepts(s) {
+				text = s.describe(pkg)
+			}
+		}
+		parts[i] = tp.Obj().Name() + " " + text
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+func typeString(t types.Type, pkg *types.Package) string {
+	return tags.ReplaceAllString(types.TypeString(t, types.RelativeTo(pkg)), "")
 }
 
 func compareLists(old, new *types.TypeParamList) (breaking, differs bool) {
@@ -62,9 +112,6 @@ func compareLists(old, new *types.TypeParamList) (breaking, differs bool) {
 	}
 	for i := range old.Len() {
 		o, n := old.At(i).Constraint(), new.At(i).Constraint()
-		if canon(o) == canon(n) {
-			continue
-		}
 		so, sn := setOf(o), setOf(n)
 		switch {
 		case !sn.accepts(so):
@@ -92,6 +139,7 @@ func (t term) within(u term) bool {
 // typeSet describes the types that satisfy a constraint.
 type typeSet struct {
 	methods    map[string]string
+	iface      *types.Interface // nil if the constraint is a plain type
 	comparable bool
 	terms      []term
 	all        bool // no restriction by terms
@@ -102,13 +150,38 @@ func setOf(constraint types.Type) typeSet {
 	if !ok {
 		return typeSet{terms: []term{{typ: constraint}}, comparable: types.Comparable(constraint)}
 	}
-	s := typeSet{methods: map[string]string{}, comparable: iface.IsComparable()}
+	s := typeSet{methods: map[string]string{}, iface: iface, comparable: iface.IsComparable()}
 	for i := range iface.NumMethods() {
 		m := iface.Method(i)
 		s.methods[methodName(m)] = canon(m.Type())
 	}
 	s.terms, s.all = termsOf(constraint)
 	return s
+}
+
+// describe writes the set with all embedded interfaces resolved.
+func (s typeSet) describe(pkg *types.Package) string {
+	var parts []string
+	if s.iface != nil {
+		for i := range s.iface.NumMethods() {
+			m := s.iface.Method(i)
+			parts = append(parts, m.Name()+strings.TrimPrefix(typeString(m.Type(), pkg), "func"))
+		}
+	}
+	if s.all && s.comparable {
+		parts = append(parts, "comparable")
+	}
+	if !s.all {
+		terms := make([]string, len(s.terms))
+		for i, t := range s.terms {
+			if t.tilde {
+				terms[i] = "~"
+			}
+			terms[i] += typeString(t.typ, pkg)
+		}
+		parts = append(parts, strings.Join(terms, " | "))
+	}
+	return "interface{" + strings.Join(parts, "; ") + "}"
 }
 
 // termsOf returns the union terms of a constraint, or all if there are none.

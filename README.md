@@ -67,7 +67,7 @@ Other changes to types used in this project:
 
 Changed, but not used in this project yet:
 
-- `mcp.Annotated.Annotations`: was `*struct{Audience []Role; Priority float64}`, now `*Annotations`.
+- `mcp.Annotated.Annotations`: was `*struct{Audience []Role; Priority float64}`, now `*Annotations`; exported fields of `Annotations`: `Audience []Role`, `Priority float64`.
 - `mcp.EmbeddedResource.Annotations`: was `*struct{Audience []Role; Priority float64}`, now `*Annotations`.
 - `mcp.ImageContent.Annotations`: was `*struct{Audience []Role; Priority float64}`, now `*Annotations`.
 - `mcp.ListRootsRequest.Params`: was `struct{Meta *struct{ProgressToken ProgressToken}}`, now `struct{Meta *Meta}`.
@@ -132,7 +132,7 @@ Notes left out: 1 more differences in symbols not used here; 96 more added symbo
 2. modules and packages that are new to the model;
 3. top-level symbols removed from packages you import. Code that compiles cannot refer to these, but an agent might;
 4. removed or changed fields and methods of types that your code uses;
-5. unused functions, methods and fields that still exist with another type. If such a function has a new result type, the note also names added functions that return the old one and end in the same word;
+5. unused functions, methods and fields that still exist with another type. If such a function has a new result type, the note also names added functions that have the old results and end in the same word. If a changed field now holds a small struct type, the note lists its exported fields;
 6. added symbols, at most 12 per module.
 
 For types that your code does not use, removed fields and methods are only counted. So are changed constant values. `scan --all` shows them.

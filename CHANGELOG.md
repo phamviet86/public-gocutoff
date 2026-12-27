@@ -29,3 +29,12 @@ First version.
 - A baseline that needs a newer Go version is loaded with that version if `GOTOOLCHAIN` allows it.
 - The notes no longer say that nothing changed if a dependency was not checked, and they name dependencies without a tagged release.
 - `sync` keeps the old notes if every dependency that is not skipped fails.
+
+### Changed after the second review
+
+- The temporary copy of an existing notes file is readable only by its owner.
+- A named constraint that accepts other types is reported, also when it is embedded, together with the functions and types that use it. So are type parameters of generic aliases.
+- A method that moved to a pointer receiver is described as such, not as removed.
+- The hint at a replacement function compares all results.
+- A type that differs only in struct tags is described as such. The tags are not shown.
+- The exported fields of a small struct type are listed if a changed field now holds that type.

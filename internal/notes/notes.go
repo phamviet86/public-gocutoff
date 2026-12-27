@@ -81,6 +81,7 @@ func Render(res *scan.Result, s Settings) string {
 
 func collect(res *scan.Result) (items []item, l left) {
 	ref := refs(res)
+	described := map[string]bool{}
 	for i, m := range res.Modules {
 		switch m.Status {
 		case scan.NewMajor:
@@ -100,6 +101,14 @@ func collect(res *scan.Result) (items []item, l left) {
 				if added++; added > MaxAdded {
 					l.unlisted++
 					continue
+				}
+			}
+			if c.Struct != nil {
+				// Once is enough for fields of the same type.
+				if id := c.Package + " " + c.Struct.Name; described[id] {
+					c.Struct = nil
+				} else {
+					described[id] = true
 				}
 			}
 			items = append(items, note(c, i, ref))
@@ -320,12 +329,19 @@ func Describe(c apichange.Change) string {
 		}
 		text += "; new, with the old result type: " + strings.Join(names, ", ")
 	}
+	if c.Struct != nil {
+		fields := make([]string, len(c.Struct.Fields))
+		for i, f := range c.Struct.Fields {
+			fields[i] = code(f)
+		}
+		text += "; exported fields of " + code(c.Struct.Name) + ": " + strings.Join(fields, ", ")
+	}
 	return text
 }
 
 func describe(c apichange.Change) string {
 	words, name := c.Describe()
-	if c.From != "" {
+	if c.From != c.To {
 		from, to := shorten(c.From, c.Names), shorten(c.To, c.Names)
 		if literal(from) != literal(to) && literal(from) != "" && literal(to) != "" {
 			// The kind of type changed; its fields and methods would only

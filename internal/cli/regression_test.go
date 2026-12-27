@@ -384,3 +384,85 @@ func TestUntaggedDependencyIsNotReportedAsUnchanged(t *testing.T) {
 		t.Errorf("wrong claim in\n%s", block)
 	}
 }
+
+// The second review of these fixes found the following gaps.
+
+func TestNamedConstraintNarrows(t *testing.T) {
+	src := func(terms string) map[string]string {
+		return map[string]string{"d.go": "package dep\n\nfunc Use() {}\n\ntype Scalar interface{ " + terms + " }\ntype outer interface{ Scalar; comparable }\nfunc F[T Scalar](T) {}\nfunc G[T outer](T) {}\ntype H[T interface{ outer }] struct{}\n"}
+	}
+	dir := depProject(t, src("~int | ~string"), src("~int"), useDep)
+	block := syncBlock(t, dir)
+	for _, want := range []string{
+		"- `dep.F`: was `[T interface{~int | ~string}]`, now `[T interface{~int}]`.",
+		"- `dep.G`: was `[T interface{~int | ~string}]`, now `[T interface{~int}]`.",
+		"- `dep.H`: was `[T interface{~int | ~string}]`, now `[T interface{~int}]`.",
+		"- `dep.Scalar`: was `interface{~int | ~string}`, now `interface{~int}`.",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("%q missing in\n%s", want, block)
+		}
+	}
+}
+
+func TestGenericAliasConstraint(t *testing.T) {
+	src := func(c string) map[string]string {
+		return map[string]string{"go.mod": "module example.test/dep\n\ngo 1.24\n", "d.go": "package dep\n\nfunc Use() {}\n\ntype Box[T " + c + "] = []T\n"}
+	}
+	block := syncBlock(t, depProject(t, src("any"), src("comparable"), useDep))
+	if n := strings.Count(block, "`dep.Box`"); n != 1 || !strings.Contains(block, "- `dep.Box`: was `[T any]`, now `[T comparable]`.") {
+		t.Errorf("alias reported %d times in\n%s", n, block)
+	}
+}
+
+func TestMovedReceiver(t *testing.T) {
+	src := func(m, n string) map[string]string {
+		return map[string]string{"d.go": "package dep\n\ntype T struct{}\n\nfunc (" + m + ") M() {}\nfunc (" + n + ") N() {}\nfunc Use() T { return T{} }\n"}
+	}
+	block := syncBlock(t, depProject(t, src("T", "*T"), src("*T", "T"), useDep))
+	if !strings.Contains(block, "- `dep.T.M`: now has a pointer receiver;") || strings.Contains(block, "removed") {
+		t.Errorf("moved method not described in\n%s", block)
+	}
+	if strings.Contains(block, "T.N") {
+		t.Errorf("a harmless move is reported in\n%s", block)
+	}
+}
+
+func TestReplacementHintComparesAllResults(t *testing.T) {
+	const types = "package dep\n\nfunc Use() {}\n\ntype O func()\ntype P func()\n"
+	block := syncBlock(t, depProject(t,
+		map[string]string{"d.go": types + "func WithAuth() O { return nil }\n"},
+		map[string]string{"d.go": types + "func WithAuth() P { return nil }\nfunc WithHTTPAuth() (O, error) { return nil, nil }\nfunc WithTCPAuth() O { return nil }\n"},
+		useDep))
+	if !strings.Contains(block, "now `func() P`; new, with the old result type: `WithTCPAuth`.") {
+		t.Errorf("wrong hint in\n%s", block)
+	}
+}
+
+func TestChangedStructTags(t *testing.T) {
+	src := func(tag string) map[string]string {
+		return map[string]string{"d.go": "package dep\n\ntype T struct{ F struct{ A int `json:\"" + tag + "\"` } }\n\nfunc Use() T { return T{} }\n"}
+	}
+	block := syncBlock(t, depProject(t, src("aaa"), src("bbb"), useDep))
+	if !strings.Contains(block, "- `dep.T.F`: struct tags changed.") || strings.Contains(block, "aaa") || strings.Contains(block, "bbb") {
+		t.Errorf("tag change not described in\n%s", block)
+	}
+}
+
+func TestFieldsOfNewStructType(t *testing.T) {
+	src := func(typ string) map[string]string {
+		return map[string]string{"d.go": "package dep\n\nfunc Use() {}\n\ntype D struct{ Mapping " + typ + "; Other " + typ + "; Big " + typ + "Big }\ntype Ref struct { Ref string `json:\"x\"`; hidden int; Value *D }\ntype stringBig = string\ntype RefBig struct{ A, B, C, D, E, F, G int }\n"}
+	}
+	old, new := src("string"), src("Ref")
+	new["d.go"] = strings.Replace(new["d.go"], "Mapping Ref", "Mapping map[string]*Ref", 1)
+	block := syncBlock(t, depProject(t, old, new, useDep))
+	for _, want := range []string{
+		"now `map[string]*Ref`; exported fields of `Ref`: `Ref string`, `Value *D`.",
+		"- `dep.D.Big`: was `string`, now `RefBig`.",
+		"- `dep.D.Other`: was `string`, now `Ref`.", // the fields are listed once
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("%q missing in\n%s", want, block)
+		}
+	}
+}

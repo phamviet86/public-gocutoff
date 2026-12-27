@@ -33,3 +33,34 @@ func TestSyncRespectsUmaskAndMode(t *testing.T) {
 		t.Errorf("existing file has mode %o, want 664", got)
 	}
 }
+
+// An interrupted sync can leave the temporary copy behind, so it must not be
+// more readable than the notes file.
+func TestTemporaryCopyIsPrivate(t *testing.T) {
+	old := syscall.Umask(0o022)
+	defer syscall.Umask(old)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "AGENTS.md")
+	write(t, path, "old\n")
+	before := &target{path: path, exists: true, data: []byte("old\n")}
+	seen := false
+	done, err := replaceFile(before, []byte("new\n"), func() (*target, error) {
+		tmp, _ := filepath.Glob(filepath.Join(dir, ".gocutoff-*"))
+		for _, name := range tmp {
+			st, err := os.Stat(name)
+			if err != nil {
+				return nil, err
+			}
+			if seen = true; st.Mode().Perm() != 0o600 {
+				t.Errorf("temporary copy has mode %o, want 600", st.Mode().Perm())
+			}
+		}
+		return before, nil
+	})
+	if !done || err != nil || !seen {
+		t.Fatalf("done %v, err %v, temporary copy seen %v", done, err, seen)
+	}
+	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o644 || read(t, path) != "new\n" {
+		t.Errorf("target after the write: %v, %v", st, err)
+	}
+}

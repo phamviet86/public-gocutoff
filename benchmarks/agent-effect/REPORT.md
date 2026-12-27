@@ -20,7 +20,7 @@ The notes helped in the two tasks where they contained the change that the agent
 
 **`openapi`.** All six answers wrote `Discriminator.Mapping` as `map[string]string`, and the compiler rejected it. The field is a `map[string]MappingRef` now and was a `StringMap[MappingRef]` in the baseline release. gocutoff found this change but left it out of the notes, because the project did not use `Discriminator` yet. The literal the agent wrote does not compile against the baseline either, so its knowledge of this field is older than the baseline that gocutoff assumed. No answer used the removed helpers such as `Float64Ptr`, which the notes did list.
 
-**`mcplog`.** `server.WithLogger` still exists, but it now takes a `*slog.Logger` and returns an option for the MCP server, no longer for the HTTP transport. The transport option is now `WithStreamableHTTPLogger`. Four answers, three with notes and one without, passed `WithLogger` to the transport. The other two, both without notes, imported the package `mcp-go/util`, which no longer exists. The notes named neither option: gocutoff listed changed functions only if the project already used them, and it counted `WithStreamableHTTPLogger` among the additions it left out.
+**`mcplog`.** `server.WithLogger` still exists, but it now takes a `*slog.Logger` and returns an option for the MCP server, no longer for the HTTP transport. The transport option is now `WithStreamableHTTPLogger`. All six answers passed `WithLogger` to the transport. Two of them, both without notes, also imported the package `mcp-go/util`, which no longer exists; for these two the compiler reported only the import. The notes named neither option: gocutoff listed changed functions only if the project already used them, and it counted `WithStreamableHTTPLogger` among the additions it left out.
 
 Both gaps are defects of gocutoff, not of the agent. It was changed after these runs; [round 2](PLAN.md#round-2) checks the change.
 
@@ -47,7 +47,7 @@ gocutoff was changed because of the two tasks that failed in both conditions, an
 | `mcplog` | 3 of 3 | 0 of 3 |
 | `openapi` | 2 of 3 | 0 of 3 |
 
-The failed `openapi` run with notes used the right type name but the wrong value for it: the notes name `MappingRef` without saying what it contains. All 12 runs used the agent with only two tools. Data: [results/round2](results/round2).
+The failed `openapi` run with notes used the right type name but the wrong value for it: the notes name `MappingRef` without saying what it contains. After round 2, gocutoff was changed to list the exported fields of such a type. That change has not been tested with an agent. All 12 runs used the agent with only two tools. Data: [results/round2](results/round2).
 
 ## Effort
 

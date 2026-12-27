@@ -52,9 +52,18 @@ type Change struct {
 	To          string   `json:"to,omitempty"`
 	// Similar names added functions that return what this one no longer does.
 	Similar []string `json:"similar,omitempty"`
+	// Struct is the struct type that a changed field now holds, with its
+	// exported fields, if there are only a few.
+	Struct *Struct `json:"struct,omitempty"`
 
 	// Names maps the import paths in From and To to package names.
 	Names map[string]string `json:"-"`
+}
+
+// Struct lists the exported fields of a struct type as "Name Type".
+type Struct struct {
+	Name   string   `json:"name"`
+	Fields []string `json:"fields"`
 }
 
 // apidiffMu guards os.Stdout while apidiff runs: apidiff prints a warning to
@@ -121,6 +130,13 @@ func Diff(old, new *types.Package) (changes []Change, skipped Skipped, err error
 			continue // the type parameter list, already reported above
 		}
 		ch.Compatible = c.Compatible
+		switch t, m, isMember := strings.Cut(ch.Symbol, "."); {
+		case !isMember:
+		case ch.Kind == Removed && hasMethod(old, t, m, false) && hasMethod(new, t, m, true):
+			ch.Kind, ch.Detail = Changed, detailPointer
+		case ch.Kind == Added && hasMethod(old, t, m, true):
+			ch.Kind, ch.Detail = Changed, detailPlain
+		}
 		// Value and pointer method sets can report the same method twice.
 		key := ch.Symbol + "\x00" + string(ch.Kind) + "\x00" + ch.Detail + "\x00" + ch.From + "\x00" + ch.To
 		if seen[key] {
@@ -137,13 +153,16 @@ func Diff(old, new *types.Package) (changes []Change, skipped Skipped, err error
 		changes[i].Package, changes[i].PackageName, changes[i].Names = new.Path(), new.Name(), names
 		if changes[i].Kind == Changed {
 			changes[i].Similar = similar(old, new, changes[i].Symbol)
+			if changes[i].From != "" {
+				changes[i].Struct = fieldStruct(new, changes[i].Symbol)
+			}
 		}
 	}
 	return changes, skipped, nil
 }
 
 // similar finds added functions that may do what the changed function name did
-// before. They return the old result type and end in the same word, as in
+// before. They have the old results and end in the same word, as in
 // WithLogger and WithHTTPLogger.
 func similar(old, new *types.Package, name string) (names []string) {
 	was := result(old, name)
@@ -163,22 +182,94 @@ func similar(old, new *types.Package, name string) (names []string) {
 
 const maxSimilar = 3
 
-// result returns the first result type of a function if it is a named type of
+// result returns the results of a function if the first one is a named type of
 // pkg, or "".
 func result(pkg *types.Package, name string) string {
 	fn, ok := pkg.Scope().Lookup(name).(*types.Func)
 	if !ok || fn.Signature().Results().Len() == 0 {
 		return ""
 	}
-	t := fn.Signature().Results().At(0).Type()
-	base := t
-	if ptr, ok := t.(*types.Pointer); ok {
+	base := fn.Signature().Results().At(0).Type()
+	if ptr, ok := base.(*types.Pointer); ok {
 		base = ptr.Elem()
 	}
 	if n, ok := base.(*types.Named); !ok || n.Obj().Pkg() != pkg {
 		return ""
 	}
-	return t.String()
+	return canon(types.NewSignatureType(nil, nil, nil, nil, fn.Signature().Results(), false))
+}
+
+// hasMethod reports whether typ, or a pointer to it, has the method.
+func hasMethod(pkg *types.Package, typ, method string, pointer bool) bool {
+	obj, ok := pkg.Scope().Lookup(typ).(*types.TypeName)
+	if !ok || types.IsInterface(obj.Type()) {
+		return false
+	}
+	t := obj.Type()
+	if pointer {
+		t = types.NewPointer(t)
+	}
+	return types.NewMethodSet(t).Lookup(pkg, method) != nil
+}
+
+const (
+	maxFields    = 6
+	maxFieldText = 200 // bytes, for all fields together
+)
+
+// fieldStruct describes the struct type that the field symbol holds, directly
+// or as an element. Types of the standard library are left out.
+func fieldStruct(pkg *types.Package, symbol string) *Struct {
+	typ, name, ok := strings.Cut(symbol, ".")
+	obj, isType := pkg.Scope().Lookup(typ).(*types.TypeName)
+	if !ok || !isType {
+		return nil
+	}
+	member, _, _ := types.LookupFieldOrMethod(obj.Type(), true, pkg, name)
+	field, ok := member.(*types.Var)
+	if !ok {
+		return nil
+	}
+	t := types.Unalias(field.Type())
+	for {
+		e, ok := t.(interface{ Elem() types.Type })
+		if !ok {
+			break
+		}
+		t = types.Unalias(e.Elem())
+	}
+	n, ok := t.(*types.Named)
+	if !ok || n.Obj().Pkg() == nil || !n.Obj().Exported() {
+		return nil
+	}
+	if host, _, _ := strings.Cut(n.Obj().Pkg().Path(), "/"); !strings.Contains(host, ".") {
+		return nil
+	}
+	st, ok := n.Underlying().(*types.Struct)
+	if !ok {
+		return nil
+	}
+	qualify := func(p *types.Package) string {
+		if p == pkg {
+			return ""
+		}
+		return p.Name()
+	}
+	s := &Struct{Name: tags.ReplaceAllString(types.TypeString(n, qualify), "")}
+	size := 0
+	for i := range st.NumFields() {
+		f := st.Field(i)
+		if !f.Exported() {
+			continue
+		}
+		text := f.Name() + " " + tags.ReplaceAllString(types.TypeString(f.Type(), qualify), "")
+		size += len(text)
+		s.Fields = append(s.Fields, text)
+	}
+	if len(s.Fields) == 0 || len(s.Fields) > maxFields || size > maxFieldText {
+		return nil
+	}
+	return s
 }
 
 // lastWord returns the last word of a camel case name.
@@ -209,7 +300,12 @@ const (
 	detailElem  = "element type"
 	detailValue = "value changed"
 	detailIface = "method added to the interface; implementations need it"
-	implements  = "no longer implements "
+	detailTags  = "struct tags changed"
+	// The constraint of a type parameter, if it cannot be written shortly.
+	detailConstraint = "constraint changed"
+	detailPointer    = "now has a pointer receiver; calls on a variable still work, but a value no longer satisfies interfaces with this method"
+	detailPlain      = "now has a value receiver"
+	implements       = "no longer implements "
 )
 
 // plainValue matches a change between two numeric or boolean constants.
@@ -251,9 +347,12 @@ func parse(msg string) (Change, bool) {
 	}
 	if rest, ok := strings.CutPrefix(text, "changed from "); ok {
 		// Struct tags are the only free text in a type; they are noise here.
-		rest = tags.ReplaceAllString(rest, "")
-		if from, to, ok := strings.Cut(rest, " to "); ok {
+		plain := tags.ReplaceAllString(rest, "")
+		if from, to, ok := strings.Cut(plain, " to "); ok {
 			c.From, c.To, c.Detail = from, to, part
+			if from == to && plain != rest {
+				c.From, c.To, c.Detail = "", "", detailTags
+			}
 		}
 	}
 	return c, true
@@ -330,7 +429,7 @@ func (c Change) Relevant() bool {
 	case c.Relation != Imported:
 		return true
 	case c.Kind == Changed:
-		return c.Detail == detailIface || c.From != "" && c.Detail != detailValue
+		return c.Detail == detailIface || c.Detail == detailConstraint || c.From != "" && c.Detail != detailValue
 	default:
 		return !c.IsMember()
 	}
@@ -344,7 +443,8 @@ func (c Change) Describe() (words, name string) {
 		return string(c.Kind), ""
 	case c.Detail == detailValue && c.From != "":
 		return "value", ""
-	case c.Detail == detailName, c.Detail == detailElem, c.Detail == detailValue, c.Detail == detailIface:
+	case c.Detail == detailName, c.Detail == detailElem, c.Detail == detailValue, c.Detail == detailIface,
+		c.Detail == detailTags, c.Detail == detailConstraint, c.Detail == detailPointer, c.Detail == detailPlain:
 		return c.Detail, ""
 	case strings.HasPrefix(c.Detail, implements):
 		return strings.TrimSpace(implements), strings.TrimPrefix(c.Detail, implements)

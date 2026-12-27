@@ -140,13 +140,18 @@ func (o *options) writeBlock(before *target, block string) (bool, error) {
 
 // replaceFile writes data next to the target and renames it into place, if the
 // target still is what was read. A new file gets its mode from the umask, and
-// an existing one keeps its mode.
+// an existing one keeps its mode. Until then the copy of an existing file is
+// private, because an interrupted run can leave it behind.
 func replaceFile(t *target, data []byte, reread func() (*target, error)) (bool, error) {
 	var tmp *os.File
 	var err error
+	perm := fs.FileMode(0o666)
+	if t.exists {
+		perm = 0o600
+	}
 	for range 100 {
 		name := filepath.Join(filepath.Dir(t.path), fmt.Sprintf(".gocutoff-%08x", rand.Uint32()))
-		tmp, err = os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+		tmp, err = os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 		if !errors.Is(err, fs.ErrExist) {
 			break
 		}
@@ -155,15 +160,8 @@ func replaceFile(t *target, data []byte, reread func() (*target, error)) (bool, 
 		return false, err
 	}
 	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	if t.exists {
-		st, serr := os.Stat(t.path)
-		if serr == nil {
-			serr = tmp.Chmod(st.Mode().Perm())
-		}
-		err = errors.Join(err, serr)
-	}
-	if err := errors.Join(err, tmp.Close()); err != nil {
+	defer tmp.Close() // before the removal; closing twice does no harm
+	if _, err := tmp.Write(data); err != nil {
 		return false, err
 	}
 	now, err := reread()
@@ -172,6 +170,18 @@ func replaceFile(t *target, data []byte, reread func() (*target, error)) (bool, 
 	}
 	if !now.same(t) {
 		return false, nil
+	}
+	if t.exists {
+		st, err := os.Stat(t.path)
+		if err != nil {
+			return false, err
+		}
+		if err := tmp.Chmod(st.Mode().Perm()); err != nil {
+			return false, err
+		}
+	}
+	if err := tmp.Close(); err != nil {
+		return false, err
 	}
 	return true, os.Rename(tmp.Name(), t.path)
 }
