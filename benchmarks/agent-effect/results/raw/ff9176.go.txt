@@ -1,0 +1,22 @@
+package export
+
+import (
+	"io"
+
+	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/common/expfmt"
+)
+
+// WriteOpenMetrics writes the families in the OpenMetrics 1.0.0 text format.
+// Each family that has a unit gets its # UNIT line, and the output ends with # EOF.
+func WriteOpenMetrics(w io.Writer, families []*dto.MetricFamily) error {
+	for _, f := range families {
+		if _, err := expfmt.MetricFamilyToOpenMetrics(w, f); err != nil {
+			return err
+		}
+	}
+	if _, err := expfmt.FinalizeOpenMetrics(w); err != nil {
+		return err
+	}
+	return nil
+}

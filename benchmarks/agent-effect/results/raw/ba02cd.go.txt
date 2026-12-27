@@ -1,0 +1,33 @@
+package mcpsrv
+
+import (
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	"github.com/mark3labs/mcp-go/server"
+)
+
+// slogAdapter forwards the transport's printf-style logs to a slog.Logger.
+type slogAdapter struct {
+	logger *slog.Logger
+}
+
+// Infof logs a formatted message at info level.
+func (a slogAdapter) Infof(format string, v ...any) {
+	a.logger.Info(fmt.Sprintf(format, v...))
+}
+
+// Errorf logs a formatted message at error level.
+func (a slogAdapter) Errorf(format string, v ...any) {
+	a.logger.Error(fmt.Sprintf(format, v...))
+}
+
+// Handler serves s over streamable HTTP and sends transport logs to logger.
+func Handler(s *server.MCPServer, logger *slog.Logger) http.Handler {
+	return server.NewStreamableHTTPServer(
+		s,
+		server.WithStateLess(true),
+		server.WithLogger(slogAdapter{logger: logger}),
+	)
+}

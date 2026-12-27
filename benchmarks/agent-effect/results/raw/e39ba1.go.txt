@@ -1,0 +1,33 @@
+package spec
+
+import "github.com/getkin/kin-openapi/openapi3"
+
+// PetSchema describes a pet.
+func PetSchema() *openapi3.Schema {
+	maxNameLength := uint64(64)
+	minAge := float64(0)
+	maxAge := float64(40)
+	return &openapi3.Schema{
+		Type:     &openapi3.Types{openapi3.TypeObject},
+		Required: []string{"petType", "name"},
+		Properties: openapi3.Schemas{
+			"petType": openapi3.NewSchemaRef("", openapi3.NewStringSchema()),
+			"name": openapi3.NewSchemaRef("", &openapi3.Schema{
+				Type:      &openapi3.Types{openapi3.TypeString},
+				MaxLength: &maxNameLength,
+			}),
+			"age": openapi3.NewSchemaRef("", &openapi3.Schema{
+				Type: &openapi3.Types{openapi3.TypeInteger},
+				Min:  &minAge,
+				Max:  &maxAge,
+			}),
+		},
+		Discriminator: &openapi3.Discriminator{
+			PropertyName: "petType",
+			Mapping: map[string]string{
+				"cat": "#/components/schemas/Cat",
+				"dog": "#/components/schemas/Dog",
+			},
+		},
+	}
+}

@@ -59,6 +59,11 @@ Reported with 95% Wilson intervals and a two-sided Fisher exact test. The test t
 
 - The session that prepared this benchmark had no Agent tool, so it could not start workers. No probe and no run had been made when this line was written.
 - With Go 1.24.7 on `PATH`, `gocutoff sync` could not load the baseline of `otellog` and stopped with an error on `openapi`, because the baseline release needs Go 1.25 and the command did not switch toolchains. The notes were therefore generated with Go 1.26.12 on `PATH`. gocutoff itself was not changed, and the notes were not edited. No worker had seen the first set.
+- Only the 30 oneshot runs were made. The 30 runs of the tools setting were not.
+- Workers did not get the prompt itself, but one line that told them to read it from a file.
+- The first 16 runs used a general-purpose agent with many tools. Three of these runs made one unrelated tool call each: two created and deleted a reminder, and one tried to open a session, which was refused. The last 14 runs therefore used an agent with only the Read and Edit tools, which was told which files the folder holds and to use Edit. Token counts can be compared only within each part.
+- Workers also had the project instructions of the main session in context. These were the same in both conditions.
+- The probe for `openapi` returned no answer and was not repeated.
 
 ## What the notes contain
 

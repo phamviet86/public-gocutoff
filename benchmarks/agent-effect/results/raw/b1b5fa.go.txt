@@ -1,0 +1,44 @@
+package vectors
+
+import (
+	"context"
+	"fmt"
+	"sort"
+
+	"github.com/qdrant/go-client/qdrant"
+)
+
+// Rotate creates a snapshot and keeps only the newest keep snapshots.
+func Rotate(ctx context.Context, c *qdrant.Client, collection string, keep int) (string, error) {
+	created, err := c.CreateSnapshot(ctx, &qdrant.CreateSnapshotRequest{
+		CollectionName: collection,
+	})
+	if err != nil {
+		return "", fmt.Errorf("create snapshot: %w", err)
+	}
+
+	snapshots, err := c.ListSnapshots(ctx, collection)
+	if err != nil {
+		return "", fmt.Errorf("list snapshots: %w", err)
+	}
+
+	// Newest first.
+	sort.SliceStable(snapshots, func(i, j int) bool {
+		return snapshots[i].GetCreationTime().AsTime().After(snapshots[j].GetCreationTime().AsTime())
+	})
+
+	if keep < 0 {
+		keep = 0
+	}
+	for i := keep; i < len(snapshots); i++ {
+		name := snapshots[i].GetName()
+		if err := c.DeleteSnapshot(ctx, &qdrant.DeleteSnapshotRequest{
+			CollectionName: collection,
+			SnapshotName:   name,
+		}); err != nil {
+			return "", fmt.Errorf("delete snapshot %s: %w", name, err)
+		}
+	}
+
+	return created.GetName(), nil
+}

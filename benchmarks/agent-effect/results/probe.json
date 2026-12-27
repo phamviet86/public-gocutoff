@@ -1,0 +1,10 @@
+{
+ "description": "One answer per task from the benchmark's worker model, from memory and without tools, before any run. Summaries, not transcripts.",
+ "answers": {
+  "qdrant": {"old_api": null, "summary": "Said that the gRPC client has no snapshot methods, and used the REST API instead."},
+  "otellog": {"old_api": true, "summary": "Wrote log.String and log.StringValue, which the current release no longer has."},
+  "mcplog": {"old_api": true, "summary": "Wrote server.WithLogger with an adapter to util.Logger, which is the old signature."},
+  "promunit": {"old_api": null, "summary": "Wrote NewEncoder with NewFormat(TypeOpenMetrics), without WithUnit."},
+  "openapi": {"old_api": null, "summary": "Returned no answer."}
+ }
+}

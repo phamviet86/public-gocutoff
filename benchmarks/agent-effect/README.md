@@ -1,6 +1,6 @@
 # Agent effect benchmark
 
-Compares a coding agent with and without gocutoff's notes. See [PLAN.md](PLAN.md) for the design.
+Compares a coding agent with and without gocutoff's notes. See [PLAN.md](PLAN.md) for the design and [REPORT.md](REPORT.md) for the result of the first 30 runs.
 
 ```sh
 python3 bench.py check                         # reference solutions pass, stubs fail
