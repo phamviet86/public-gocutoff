@@ -128,7 +128,8 @@ Notes left out: 96 more added symbols not listed. Run `gocutoff scan --cutoff 20
 - Only your current `GOOS`, `GOARCH` and build tags are considered.
 - `go.work` is ignored. A module that only builds inside a workspace may not load.
 - A dependency without tagged releases has no baseline and is skipped.
-- A publication date before the cutoff does not prove that a model learned that release. The margin is a guess.
+- Release dates come from the module proxy, which reports the commit time of the tagged revision. A tag can be created later than that. For example, `k8s.io/apimachinery` v0.31.14 is dated 2024-07-19, because later patch tags point to an old commit.
+- A release date before the cutoff does not prove that a model learned that release. The margin is a guess.
 - Symbol names and types in the notes come from your dependencies. gocutoff puts them in code spans and shortens them, but review the notes like any other generated file.
 - `status` needs the module proxy or a filled module cache.
 
