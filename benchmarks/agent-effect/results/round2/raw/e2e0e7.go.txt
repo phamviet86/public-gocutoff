@@ -1,0 +1,36 @@
+package mcpsrv
+
+import (
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	"github.com/mark3labs/mcp-go/server"
+	"github.com/mark3labs/mcp-go/util"
+)
+
+// Handler serves s over streamable HTTP and sends transport logs to logger.
+func Handler(s *server.MCPServer, logger *slog.Logger) http.Handler {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return server.NewStreamableHTTPServer(s,
+		server.WithStateLess(true),
+		server.WithLogger(slogLogger{logger: logger}),
+	)
+}
+
+// slogLogger adapts a slog.Logger to the logger used by the HTTP transport.
+type slogLogger struct {
+	logger *slog.Logger
+}
+
+var _ util.Logger = slogLogger{}
+
+func (l slogLogger) Infof(format string, v ...any) {
+	l.logger.Info(fmt.Sprintf(format, v...))
+}
+
+func (l slogLogger) Errorf(format string, v ...any) {
+	l.logger.Error(fmt.Sprintf(format, v...))
+}

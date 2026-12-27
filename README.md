@@ -8,7 +8,7 @@ It is for people who let coding agents work on Go modules. An agent writes code 
 
 gocutoff calls no model and needs no API key. It compares two releases of each dependency with the Go type checker.
 
-**What to expect:** in a small [benchmark](benchmarks/agent-effect/REPORT.md), an agent that could not compile passed the hidden test in 9 of 15 runs with the notes and 3 of 15 without (p = 0.060, not significant at 5%). The notes helped only where they contained the change that mattered. Agents that can compile were not tested; they usually find such mistakes by themselves, so there the likely benefit is fewer wasted turns, not a higher success rate.
+**What to expect:** in a small [benchmark](benchmarks/agent-effect/REPORT.md), an agent that could not compile passed the hidden test in 9 of 15 runs with the notes and 3 of 15 without (p = 0.060, not significant at 5%). The notes helped only where they contained the change that mattered. After a fix for two changes the notes had missed, those two tasks went from 0 of 6 to 5 of 6 with notes and stayed at 0 of 6 without; that check is not independent, because the fix was made for them. Agents that can compile were not tested; they usually find such mistakes by themselves, so there the likely benefit is fewer wasted turns, not a higher success rate.
 
 ## Install
 

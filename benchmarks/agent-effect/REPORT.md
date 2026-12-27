@@ -38,6 +38,17 @@ Before the runs, the same model answered one question per task without tools. Th
 - The rule not to compile was an instruction, not a sandbox.
 - The agents also had the project instructions of the session that started them in context. These were the same in both conditions.
 
+## Round 2: after the fix
+
+gocutoff was changed because of the two tasks that failed in both conditions, and then these two tasks were run again with new notes. This only checks that the fix reaches the agent. It is not independent evidence, it is not pooled with round 1, and part of the change (naming a likely replacement function) was written with `mcplog` in view.
+
+| Task | Hidden test passes with notes | Without notes |
+| --- | --- | --- |
+| `mcplog` | 3 of 3 | 0 of 3 |
+| `openapi` | 2 of 3 | 0 of 3 |
+
+The failed `openapi` run with notes used the right type name but the wrong value for it: the notes name `MappingRef` without saying what it contains. All 12 runs used the agent with only two tools. Data: [results/round2](results/round2).
+
 ## Effort
 
 The first 16 runs used an agent with many tools and the last 14 one with only two, so their token counts cannot be pooled. Effort was a secondary measure and was not tested.
