@@ -274,9 +274,9 @@ func printText(w io.Writer, s notes.Settings, threshold string, res *scan.Result
 		case scan.Compared:
 			fmt.Fprintf(w, "%s (%s) -> %s%s\n", m.Baseline, m.BaselineTime.Format(time.DateOnly), version, date(m.Time))
 		case scan.NewMajor:
-			fmt.Fprintf(w, "%s%s: new major version, the model knew %s\n", version, date(m.Time), m.KnownMajor)
+			fmt.Fprintf(w, "%s%s: new major version, the model knows %s at best\n", version, date(m.Time), m.KnownMajor)
 		case scan.NewModule:
-			fmt.Fprintf(w, "%s%s: new to the model, no earlier release\n", version, date(m.Time))
+			fmt.Fprintf(w, "%s%s: new to the model, no release is old enough for a baseline\n", version, date(m.Time))
 		case scan.Current:
 			fmt.Fprintf(w, "%s%s: %s\n", version, date(m.Time), m.Reason)
 		default:

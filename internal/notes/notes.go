@@ -36,7 +36,7 @@ const (
 var titles = [secCount]string{
 	secUsed:    "Changed or removed, and used in this project:",
 	secMember:  "Other changes to types used in this project:",
-	secNew:     "Newer than the cutoff as a whole:",
+	secNew:     "New to the model as a whole:",
 	secRemoved: "Removed from packages imported here:",
 	secAdded:   "Added to packages imported here:",
 }
@@ -54,6 +54,9 @@ type item struct {
 // fixed text around the notes is always written, even over the limit.
 func Render(res *scan.Result, s Settings) string {
 	items, unlisted := collect(res)
+	if all := render(res, s, items, 0, unlisted); Tokens(all) <= s.MaxTokens {
+		return all
+	}
 	// Rendered length grows with the number of notes, so search for the limit.
 	n := sort.Search(len(items), func(n int) bool {
 		return Tokens(render(res, s, items[:n+1], len(items)-n-1, unlisted)) > s.MaxTokens
@@ -66,9 +69,9 @@ func collect(res *scan.Result) (items []item, unlisted int) {
 	for i, m := range res.Modules {
 		switch m.Status {
 		case scan.NewMajor:
-			items = append(items, item{secNew, i, "", fmt.Sprintf("%s %s: before the cutoff only %s existed; do not assume the older major's API or import path.", code(m.Path), m.Version, code(m.KnownMajor))})
+			items = append(items, item{secNew, i, "", fmt.Sprintf("%s %s: new major version, the model knows %s at best; do not assume the older major's API or import path.", code(m.Path), m.Version, code(m.KnownMajor))})
 		case scan.NewModule:
-			items = append(items, item{secNew, i, "", fmt.Sprintf("%s %s: new to the model, no release before the cutoff.", code(m.Path), m.Version)})
+			items = append(items, item{secNew, i, "", fmt.Sprintf("%s %s: no release is old enough for the model to know it.", code(m.Path), m.Version)})
 		}
 		added := 0
 		for _, c := range m.Changes {
@@ -93,7 +96,7 @@ func note(c apichange.Change, module int, ref map[string]string) item {
 		if c.Kind == apichange.Removed {
 			return item{secUsed, module, "", fmt.Sprintf("package %s: removed.", code(c.Package))}
 		}
-		return item{secNew, module, "", fmt.Sprintf("package %s: new to the model, not in the baseline release.", code(c.Package))}
+		return item{secNew, module, "", fmt.Sprintf("package %s: not in the baseline release.", code(c.Package))}
 	}
 	switch {
 	case c.Kind == apichange.Added:

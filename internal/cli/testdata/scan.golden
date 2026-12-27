@@ -1,0 +1,27 @@
+cutoff 2024-05-31, baselines are the newest releases up to 2024-05-01
+
+example.test/fresh v0.1.0 (2024-10-01): new to the model, no release is old enough for a baseline
+
+example.test/lib v1.1.0 (2024-05-01) -> v1.3.0 (2024-09-01)
+  changed or removed, used here:
+    changed lib.Client.Do: was `func(string) error`, now `func(string, int) error`
+    changed lib.NewClient: was `func(string) *Client`, now `func(string, ...Option) (*Client, error)`
+  other changes to types used here:
+    removed lib.Client.Close
+    changed lib.Client.Retries: was `int`, now `uint`
+    changed lib.Handler.Stop: method added to the interface; implementations need it
+  changed or removed, not used here:
+    removed lib.Gone
+  added:
+    added package example.test/lib/newpkg
+    added lib.Client.Ping
+    added lib.Fresh
+    added lib.Option
+
+example.test/major/v2 v2.0.0 (2024-09-01): new major version, the model knows example.test/major@v1.4.0 at best
+
+example.test/stable v1.0.0 (2023-01-01): released before the threshold
+
+example.test/untagged v0.0.0-20241001000000-abcdefabcdef: skipped: the module has no tagged releases to use as a baseline
+
+2 more differences hidden, use --all to show them
