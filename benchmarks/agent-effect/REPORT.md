@@ -22,7 +22,7 @@ The notes helped in the two tasks where they contained the change that the agent
 
 **`mcplog`.** `server.WithLogger` still exists, but it now takes a `*slog.Logger` and returns an option for the MCP server, no longer for the HTTP transport. The transport option is now `WithStreamableHTTPLogger`. Four answers, three with notes and one without, passed `WithLogger` to the transport. The other two, both without notes, imported the package `mcp-go/util`, which no longer exists. The notes named neither option: gocutoff listed changed functions only if the project already used them, and it counted `WithStreamableHTTPLogger` among the additions it left out.
 
-Both gaps are defects of gocutoff, not of the agent.
+Both gaps are defects of gocutoff, not of the agent. It was changed after these runs; [round 2](PLAN.md#round-2) checks the change.
 
 ## What the agent wrote from memory
 

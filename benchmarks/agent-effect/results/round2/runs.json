@@ -1,0 +1,86 @@
+[
+ {
+  "id": "d84fb3",
+  "task": "mcplog",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 3
+ },
+ {
+  "id": "9147ed",
+  "task": "openapi",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 2
+ },
+ {
+  "id": "2d8fbe",
+  "task": "openapi",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 3
+ },
+ {
+  "id": "263fad",
+  "task": "mcplog",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 3
+ },
+ {
+  "id": "b269c9",
+  "task": "openapi",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 1
+ },
+ {
+  "id": "e68670",
+  "task": "mcplog",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 2
+ },
+ {
+  "id": "c90159",
+  "task": "openapi",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 2
+ },
+ {
+  "id": "e2e0e7",
+  "task": "mcplog",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 2
+ },
+ {
+  "id": "239cd9",
+  "task": "openapi",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 1
+ },
+ {
+  "id": "e400e5",
+  "task": "mcplog",
+  "setting": "oneshot",
+  "notes": "without",
+  "repeat": 1
+ },
+ {
+  "id": "2664d2",
+  "task": "openapi",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 3
+ },
+ {
+  "id": "675eb0",
+  "task": "mcplog",
+  "setting": "oneshot",
+  "notes": "with",
+  "repeat": 1
+ }
+]
