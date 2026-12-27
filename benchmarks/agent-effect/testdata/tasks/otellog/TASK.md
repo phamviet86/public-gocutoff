@@ -1,0 +1,1 @@
+Implement `Emit` in `emit.go`. It sends one log record through the given OpenTelemetry logger with severity info, severity text `INFO`, the action as a string body, and these attributes in this order: `user` (string), `ok` (bool), `attempts` (int). Set the record's timestamp to `at`. Use `go.opentelemetry.io/otel/log`. Do not change the signature, the other files or `go.mod`.

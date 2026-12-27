@@ -1,0 +1,1 @@
+Implement `WriteOpenMetrics` in `openmetrics.go`. It writes the metric families to `w` in the OpenMetrics 1.0.0 text format with `github.com/prometheus/common/expfmt`. The output includes the `# UNIT` line of each family that has a unit, and ends with the `# EOF` line. Return the first error. Do not change the signature, the other files or `go.mod`.
