@@ -2,18 +2,16 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/phamviet86/public-gocutoff/internal/apichange"
 	"github.com/phamviet86/public-gocutoff/internal/cutoff"
@@ -48,13 +46,39 @@ its flags.
 type options struct {
 	cutoff, model, file  string
 	margin, tokens       int
-	json, all            bool
+	json, all, outside   bool
 	setMargin, setTokens bool
 	dir                  string
 }
 
+// errWriter remembers the first write error, so that output lost to a full
+// disk or a closed pipe does not look like success.
+type errWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (e *errWriter) Write(p []byte) (int, error) {
+	if e.err != nil {
+		return 0, e.err
+	}
+	n, err := e.w.Write(p)
+	e.err = err
+	return n, err
+}
+
 // Run executes one command and returns the process exit code.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	out := &errWriter{w: stdout}
+	code := execute(ctx, args, out, stderr)
+	if out.err != nil && code != exitError {
+		fmt.Fprintf(stderr, "gocutoff: writing output: %v\n", out.err)
+		return exitError
+	}
+	return code
+}
+
+func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return exitError
@@ -101,6 +125,7 @@ func parse(name string, args []string, stderr io.Writer) (*options, error) {
 		fl.BoolVar(&o.all, "all", false, "show every API difference in the imported packages")
 	} else {
 		fl.StringVar(&o.file, "file", "AGENTS.md", "notes `file`, relative to dir")
+		fl.BoolVar(&o.outside, "allow-outside", false, "allow the notes file to be a symbolic link that leads out of the project")
 		fl.IntVar(&o.tokens, "max-tokens", defaultTokens, "size limit of the block, counting 4 bytes as one token")
 	}
 	// Accept flags after the directory as well as before it.
@@ -196,10 +221,25 @@ func warn(res *scan.Result, stderr io.Writer) {
 		if m.Unresolved > 0 {
 			fmt.Fprintf(stderr, "gocutoff: warning: %s: %d differences left out because a type could not be resolved\n", m.Path, m.Unresolved)
 		}
+		if m.Foreign > 0 {
+			noun := "differences"
+			if m.Foreign == 1 {
+				noun = "difference"
+			}
+			fmt.Fprintf(stderr, "gocutoff: warning: %s: %d %s left out because they concern types of other packages\n", m.Path, m.Foreign, noun)
+		}
 	}
 }
 
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+// oneLine joins the lines of an error message and drops control characters.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, strings.Join(strings.Fields(s), " "))
+}
 
 type jsonReport struct {
 	Schema     int           `json:"schema"`
@@ -325,23 +365,6 @@ func date(t *time.Time) string {
 	return " (" + t.Format(time.DateOnly) + ")"
 }
 
-// notesFile reads the target file; a missing file reads as empty.
-func (o *options) notesFile() (string, *notes.Doc, []byte, error) {
-	path := o.file
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(o.dir, path)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", nil, nil, err
-	}
-	doc, err := notes.Split(data)
-	if err != nil {
-		return "", nil, nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return path, doc, data, nil
-}
-
 // build renders the block that the file should contain.
 func (o *options) build(ctx context.Context, doc *notes.Doc, stderr io.Writer) (string, *scan.Result, error) {
 	block, _ := doc.Block()
@@ -378,34 +401,36 @@ func failures(res *scan.Result, block string) (failed, unexpected int) {
 }
 
 func runSync(ctx context.Context, o *options, stdout, stderr io.Writer) (int, error) {
-	path, doc, data, err := o.notesFile()
+	before, err := o.readTarget()
 	if err != nil {
 		return 0, err
 	}
-	block, res, err := o.build(ctx, doc, stderr)
+	path := before.path
+	block, res, err := o.build(ctx, before.doc, stderr)
 	if err != nil {
 		return 0, err
 	}
 	if failed, _ := failures(res, ""); failed > 0 && failed == len(res.Modules) {
 		return 0, fmt.Errorf("no dependency could be checked; %s was not changed", path)
 	}
-	out := doc.With(block)
-	if bytes.Equal(out, data) {
+	changed, err := o.writeBlock(before, block)
+	if err != nil {
+		return 0, err
+	}
+	if !changed {
 		fmt.Fprintf(stdout, "%s is up to date\n", path)
 		return exitOK, nil
-	}
-	if err := writeFile(path, out); err != nil {
-		return 0, err
 	}
 	fmt.Fprintf(stdout, "%s updated, about %d tokens\n", path, notes.Tokens(block))
 	return exitOK, nil
 }
 
 func runStatus(ctx context.Context, o *options, stdout, stderr io.Writer) (int, error) {
-	path, doc, _, err := o.notesFile()
+	t, err := o.readTarget()
 	if err != nil {
 		return 0, err
 	}
+	path, doc := t.path, t.doc
 	have, ok := doc.Block()
 	if !ok {
 		fmt.Fprintf(stdout, "%s has no gocutoff block\n", path)
@@ -424,26 +449,4 @@ func runStatus(ctx context.Context, o *options, stdout, stderr io.Writer) (int, 
 	}
 	fmt.Fprintf(stdout, "%s is stale, run gocutoff sync\n", path)
 	return exitStale, nil
-}
-
-// writeFile replaces path atomically, keeping its mode and following a
-// symbolic link such as CLAUDE.md -> AGENTS.md.
-func writeFile(path string, data []byte) error {
-	mode := fs.FileMode(0o644)
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
-		if st, err := os.Stat(path); err == nil {
-			mode = st.Mode().Perm()
-		}
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".gocutoff-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	if err := errors.Join(err, tmp.Chmod(mode), tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }

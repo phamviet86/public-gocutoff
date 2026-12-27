@@ -71,22 +71,46 @@ func report(old, new *types.Package) (r apidiff.Report, err error) {
 	return apidiff.Changes(old, new), nil
 }
 
-// Diff compares one package. It also returns how many differences were left
-// out because a type could not be resolved on one side.
-func Diff(old, new *types.Package) (changes []Change, unresolved int, err error) {
+// Skipped counts differences that Diff leaves out.
+type Skipped struct {
+	Unresolved int // a type could not be resolved on one side
+	Foreign    int // the difference concerns a type of another package
+}
+
+// Diff compares one package.
+func Diff(old, new *types.Package) (changes []Change, skipped Skipped, err error) {
 	r, err := report(old, new)
 	if err != nil {
-		return nil, 0, err
+		return nil, skipped, err
+	}
+	if old.Name() != new.Name() {
+		changes = append(changes, Change{Kind: Changed, Detail: detailName, From: old.Name(), To: new.Name()})
+	}
+	lists := map[string]bool{}
+	for _, c := range typeParams(old, new) {
+		if strings.Contains(c.From+c.To, "invalid type") {
+			skipped.Unresolved++
+			continue
+		}
+		lists[c.Symbol] = !c.Compatible
+		changes = append(changes, c)
+	}
+	for i := range changes {
+		changes[i].Package, changes[i].PackageName = new.Path(), new.Name()
 	}
 	seen := map[string]bool{}
 	for _, c := range r.Changes {
 		if strings.Contains(c.Message, "invalid type") {
-			unresolved++
+			skipped.Unresolved++
 			continue
 		}
 		ch, ok := parse(c.Message)
 		if !ok {
+			skipped.Foreign++
 			continue
+		}
+		if lists[ch.Symbol] && strings.HasPrefix(ch.From, ch.Symbol+"[") {
+			continue // the type parameter list, already reported above
 		}
 		ch.Package, ch.PackageName, ch.Compatible = new.Path(), new.Name(), c.Compatible
 		// Value and pointer method sets can report the same method twice.
@@ -97,13 +121,26 @@ func Diff(old, new *types.Package) (changes []Change, unresolved int, err error)
 		seen[key] = true
 		changes = append(changes, ch)
 	}
-	return changes, unresolved, nil
+	return changes, skipped, nil
 }
 
 var (
 	typeArgs = regexp.MustCompile(`\[[^\]]*\]`)
 	tags     = regexp.MustCompile(` "(?:[^"\\]|\\.)*"`)
 )
+
+// Wording of Change.Detail that other code depends on.
+const (
+	detailName  = "package name"
+	detailElem  = "element type"
+	detailValue = "value changed"
+	detailIface = "method added to the interface; implementations need it"
+	implements  = "no longer implements "
+)
+
+// plainValue matches a change between two numeric or boolean constants.
+// String values are always quoted, so they cannot match.
+var plainValue = regexp.MustCompile(`^value changed from (-?[0-9a-z.+/-]{1,40}) to (-?[0-9a-z.+/-]{1,40})$`)
 
 // parse reads one apidiff message, "symbol[, part]: text". Messages about
 // symbols of other packages are dropped: those packages are compared on their
@@ -119,24 +156,30 @@ func parse(msg string) (Change, bool) {
 	if of, ok := strings.CutPrefix(part, "method set of "); ok {
 		// A method promoted through embedding: name it after the outer type.
 		sym = strings.TrimPrefix(of, "*") + "." + sym[strings.LastIndex(sym, ".")+1:]
-	} else if part != "" {
-		text = part + " " + text
+		part = ""
 	}
 	if strings.Contains(sym, "/") || strings.Count(sym, ".") > 1 {
 		return Change{}, false
 	}
 	c := Change{Symbol: sym, Kind: Changed, Detail: text}
-	switch text {
-	case "removed":
+	switch {
+	case text == "removed":
 		c.Kind, c.Detail = Removed, ""
-	case "added":
+	case text == "added":
 		c.Kind, c.Detail = Added, ""
+	case strings.HasPrefix(text, detailValue):
+		// A string constant can hold any text. It must not reach the output,
+		// which agents read as instructions.
+		c.Detail = detailValue
+		if m := plainValue.FindStringSubmatch(text); m != nil {
+			c.From, c.To = m[1], m[2]
+		}
 	}
 	if rest, ok := strings.CutPrefix(text, "changed from "); ok {
 		// Struct tags are the only free text in a type; they are noise here.
 		rest = tags.ReplaceAllString(rest, "")
 		if from, to, ok := strings.Cut(rest, " to "); ok {
-			c.From, c.To, c.Detail = from, to, ""
+			c.From, c.To, c.Detail = from, to, part
 		}
 	}
 	return c, true
@@ -150,7 +193,7 @@ func Relate(changes []Change, used, held map[string]bool) {
 		id := c.Package + "." + c.Symbol
 		typ, _, isMember := strings.Cut(c.Symbol, ".")
 		switch {
-		case used[id] || (!isMember && held[id]):
+		case c.Symbol == "" || used[id] || (!isMember && held[id]):
 			c.Relation = Used
 		case isMember && held[c.Package+"."+typ]:
 			c.Relation = Member
@@ -159,7 +202,7 @@ func Relate(changes []Change, used, held map[string]bool) {
 		}
 		if c.Kind == Added && !c.Compatible {
 			c.Kind = Changed
-			c.Detail = "method added to the interface; implementations need it"
+			c.Detail = detailIface
 		}
 	}
 }
@@ -206,6 +249,27 @@ func (c Change) Relevant() bool {
 		return true
 	default:
 		return c.Kind != Changed && !c.IsMember()
+	}
+}
+
+// Describe splits a change into gocutoff's own words and text taken from the
+// dependency. Callers must not print the latter outside a code span.
+func (c Change) Describe() (words, name string) {
+	switch {
+	case c.Kind != Changed:
+		return string(c.Kind), ""
+	case c.Detail == detailValue && c.From != "":
+		return "value", ""
+	case c.Detail == detailName, c.Detail == detailElem, c.Detail == detailValue, c.Detail == detailIface:
+		return c.Detail, ""
+	case strings.HasPrefix(c.Detail, implements):
+		return strings.TrimSpace(implements), strings.TrimPrefix(c.Detail, implements)
+	case c.Detail == "old is comparable, new is not":
+		return "no longer comparable", ""
+	case c.Detail == "changed direction", c.Detail == "removed direction", c.Detail == "added unexported method":
+		return c.Detail, ""
+	default:
+		return "", ""
 	}
 }
 

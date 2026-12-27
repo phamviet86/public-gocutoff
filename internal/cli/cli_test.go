@@ -98,6 +98,9 @@ func fixtures() []release {
 	}
 }
 
+// extraFixtures are additional releases for one test.
+var extraFixtures []release
+
 // writeProxy lays releases out as a file system GOPROXY. Pseudo-versions are
 // not listed, and neither is example.test/broken, which makes it fail.
 func writeProxy(t *testing.T, releases []release) string {
@@ -156,7 +159,7 @@ func writeProxy(t *testing.T, releases []release) string {
 // environment points at the proxy only, so nothing can reach the network.
 func newProject(t *testing.T, files map[string]string) string {
 	t.Helper()
-	t.Setenv("GOPROXY", "file://"+filepath.ToSlash(writeProxy(t, fixtures())))
+	t.Setenv("GOPROXY", "file://"+filepath.ToSlash(writeProxy(t, append(fixtures(), extraFixtures...))))
 	t.Setenv("GOSUMDB", "off")
 	t.Setenv("GOPRIVATE", "")
 	t.Setenv("GONOPROXY", "")

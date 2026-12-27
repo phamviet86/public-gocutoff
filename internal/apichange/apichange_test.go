@@ -51,9 +51,9 @@ type I interface{ A(); B() }
 const C = "b"
 func Fresh() {}
 `)
-	changes, unresolved, err := Diff(old, new)
-	if err != nil || unresolved != 0 {
-		t.Fatalf("Diff: %v, %d unresolved", err, unresolved)
+	changes, skipped, err := Diff(old, new)
+	if err != nil || skipped != (Skipped{}) {
+		t.Fatalf("Diff: %v, %+v", err, skipped)
 	}
 	Relate(changes, map[string]bool{"example.test/p.T.M": true}, map[string]bool{"example.test/p.T": true, "example.test/p.I": true})
 	Sort(changes)
@@ -69,7 +69,7 @@ func Fresh() {}
 		`imported-package removed Gone|||`,
 		`imported-package removed List.Push|||`,
 		`imported-package removed Outer.Promoted|||`,
-		`imported-package changed C|||value changed from "a" to "b"`,
+		`imported-package changed C|||value changed`,
 		`imported-package added Fresh|||`,
 	}
 	if g, w := strings.Join(got, "\n"), strings.Join(want, "\n"); g != w {
@@ -115,7 +115,59 @@ func TestParseSkipsOtherPackages(t *testing.T) {
 		}
 	}
 	c, ok := parse("Ch, element type: changed from int to string")
-	if !ok || c.Symbol != "Ch" || c.Detail != "element type changed from int to string" {
+	if !ok || c.Symbol != "Ch" || c.Detail != "element type" || c.From != "int" || c.To != "string" {
 		t.Errorf("parse(element type) = %+v, %v", c, ok)
+	}
+}
+
+func TestTypeParams(t *testing.T) {
+	const decls = `
+type Named interface{ ~int | ~string }
+type Stringer interface{ String() string }
+type MyInt int
+`
+	for _, tc := range []struct {
+		old, new string
+		want     string // breaking, compatible, or empty for no change
+	}{
+		{"[T any]", "[T comparable]", "breaking"},
+		{"[T comparable]", "[T any]", "compatible"},
+		{"[T any]", "[U interface{}]", ""},
+		{"[T any]", "[T ~int]", "breaking"},
+		{"[T ~int]", "[T ~int | ~string]", "compatible"},
+		{"[T ~int | ~string]", "[T Named]", ""},
+		{"[T ~int]", "[T int]", "breaking"},
+		{"[T MyInt]", "[T ~int]", "compatible"},
+		{"[T int]", "[T comparable]", "compatible"},
+		{"[T []int]", "[T comparable]", "breaking"},
+		{"[T any]", "[T Stringer]", "breaking"},
+		{"[T Stringer]", "[T interface{ String() string }]", ""},
+		{"[T interface{ Named; ~int }]", "[T ~int]", ""},
+		{"[T interface{ Named; Stringer }]", "[T Named]", "compatible"},
+		{"[S ~[]E, E any]", "[L ~[]X, X any]", ""},
+		{"[S ~[]E, E any]", "[S ~[]E, E comparable]", "breaking"},
+		{"[T any]", "[T, U any]", "breaking"},
+		{"", "[T any]", "breaking"},
+	} {
+		src := func(l string) *types.Package { return check(t, decls+"func F"+l+"() {}") }
+		changes, _, err := Diff(src(tc.old), src(tc.new))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, c := range changes {
+			if got = "breaking"; c.Compatible {
+				got = "compatible"
+			}
+		}
+		if got != tc.want || len(changes) > 1 {
+			t.Errorf("%q to %q: got %q %+v, want %q", tc.old, tc.new, got, changes, tc.want)
+		}
+	}
+	// apidiff reports a changed constraint of a type if its methods differ;
+	// it must not appear twice.
+	changes, _, _ := Diff(check(t, "type S[T any] struct{}"), check(t, "type S[T interface{ M() }] struct{}"))
+	if len(changes) != 1 || changes[0].From != "[T any]" {
+		t.Errorf("type constraint: %+v", changes)
 	}
 }

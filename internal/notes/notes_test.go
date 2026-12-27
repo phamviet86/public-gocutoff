@@ -124,7 +124,9 @@ func TestDescribe(t *testing.T) {
 		{apichange.Change{From: "func(a.b/c-d/pkg.T)", To: "[]a.b/pkg/v3.T"}, "was `func(pkg.T)`, now `[]pkg.T`"},
 		{apichange.Change{From: "a.b/x/p.T", To: "a.b/y/p.T"}, "was `a.b/x/p.T`, now `a.b/y/p.T`"},
 		{apichange.Change{Kind: apichange.Removed}, "removed"},
-		{apichange.Change{Detail: "value changed from \"`\n\" to \"b\""}, "`value changed from \"' \" to \"b\"`"},
+		{apichange.Change{Kind: apichange.Changed, Detail: "value changed"}, "value changed"},
+		{apichange.Change{Kind: apichange.Changed, Detail: "no longer implements a.b/c.I`\n# x"}, "no longer implements `a.b/c.I??? x`"},
+		{apichange.Change{Kind: apichange.Changed, Detail: "unknown `text`"}, "changed"},
 		{apichange.Change{From: long + "A", To: long + "B"}, "was `..." + long[:30] + "A`, now `..." + long[:30] + "B`"},
 	} {
 		if got := Describe(tc.c); got != tc.want {

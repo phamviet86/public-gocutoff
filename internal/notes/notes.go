@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/phamviet86/public-gocutoff/internal/apichange"
 	"github.com/phamviet86/public-gocutoff/internal/scan"
@@ -17,6 +18,8 @@ const (
 	MaxAdded = 12
 	// maxType is the longest type shown, in bytes.
 	maxType = 160
+	// maxName is the longest symbol, path or version shown, in runes.
+	maxName = 120
 )
 
 // Tokens approximates the number of model tokens in s as one per four bytes,
@@ -69,9 +72,9 @@ func collect(res *scan.Result) (items []item, unlisted int) {
 	for i, m := range res.Modules {
 		switch m.Status {
 		case scan.NewMajor:
-			items = append(items, item{secNew, i, "", fmt.Sprintf("%s %s: new major version, the model knows %s at best; do not assume the older major's API or import path.", code(m.Path), m.Version, code(m.KnownMajor))})
+			items = append(items, item{secNew, i, "", fmt.Sprintf("%s %s: new major version, the model knows %s at best; do not assume the older major's API or import path.", code(m.Path), current(m), code(m.KnownMajor))})
 		case scan.NewModule:
-			items = append(items, item{secNew, i, "", fmt.Sprintf("%s %s: no release is old enough for the model to know it.", code(m.Path), m.Version)})
+			items = append(items, item{secNew, i, "", fmt.Sprintf("%s %s: no release is old enough for the model to know it.", code(m.Path), current(m))})
 		}
 		added := 0
 		for _, c := range m.Changes {
@@ -93,8 +96,8 @@ func collect(res *scan.Result) (items []item, unlisted int) {
 
 func note(c apichange.Change, module int, ref map[string]string) item {
 	if c.Symbol == "" {
-		if c.Kind == apichange.Removed {
-			return item{secUsed, module, "", fmt.Sprintf("package %s: removed.", code(c.Package))}
+		if c.Kind != apichange.Added {
+			return item{secUsed, module, "", fmt.Sprintf("package %s: %s.", code(c.Package), Describe(c))}
 		}
 		return item{secNew, module, "", fmt.Sprintf("package %s: not in the baseline release.", code(c.Package))}
 	}
@@ -162,7 +165,7 @@ func render(res *scan.Result, s Settings, items []item, omitted, unlisted int) s
 			line("")
 			first = false
 		}
-		line("- %s %s to %s", code(m.Path), m.Baseline, current(m))
+		line("- %s %s to %s", code(m.Path), code(m.Baseline), current(m))
 	}
 	for sec := range secCount {
 		prev, open := "", false
@@ -221,36 +224,52 @@ func render(res *scan.Result, s Settings, items []item, omitted, unlisted int) s
 
 func current(m scan.Module) string {
 	if m.Replace != "" {
-		return m.Version + ", replaced by " + code(m.Replace)
+		return code(m.Version) + ", replaced by " + code(m.Replace)
 	}
-	return m.Version
+	return code(m.Version)
 }
 
-// code formats text from a dependency as inline code. Backticks and line
-// breaks are replaced so that it cannot leave the code span.
-func code(s string) string {
-	return "`" + strings.NewReplacer("`", "'", "\n", " ", "\r", " ").Replace(s) + "`"
+// code formats a name from a dependency or from go.mod as inline code.
+func code(s string) string { return span(s, maxName) }
+
+// span is the only way for text that gocutoff did not write itself to enter
+// the notes. Agents may follow what the notes say, so it lets through only
+// characters that occur in identifiers, types, paths and versions, and only up
+// to a length limit.
+func span(s string, limit int) string {
+	r := []rune(s)
+	if len(r) > limit {
+		r = append(r[:limit-3:limit-3], []rune("...")...)
+	}
+	for i, c := range r {
+		if !unicode.IsLetter(c) && !unicode.IsDigit(c) && !strings.ContainsRune(" _./-~+@*[]{}();,<>:=|&\\", c) {
+			r[i] = '?'
+		}
+	}
+	return "`" + string(r) + "`"
 }
 
 // Describe says what happened to a symbol, without naming it.
 func Describe(c apichange.Change) string {
-	switch {
-	case c.From != "":
+	words, name := c.Describe()
+	if c.From != "" {
 		from, to := shorten(c.From), shorten(c.To)
 		if from == to { // the difference is in the import paths
 			from, to = c.From, c.To
 		}
 		from, to = clip(from, to)
-		return "was " + code(from) + ", now " + code(to)
-	case c.Detail != "":
-		d, _ := clip(c.Detail, "")
-		if strings.HasPrefix(d, "value changed") || strings.Contains(d, "`") {
-			return code(d)
+		if words != "" {
+			words += " "
 		}
-		return strings.NewReplacer("\n", " ", "\r", " ", "<!--", "").Replace(d)
-	default:
-		return string(c.Kind)
+		return words + "was " + span(from, maxType) + ", now " + span(to, maxType)
 	}
+	if name != "" {
+		return words + " " + code(name)
+	}
+	if words == "" {
+		return "changed"
+	}
+	return words
 }
 
 var qualified = regexp.MustCompile(`[\w.~-]+(?:/[\w.~-]+)+\.`)

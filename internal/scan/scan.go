@@ -48,6 +48,7 @@ type Module struct {
 	Reason       string             `json:"reason,omitempty"`
 	Changes      []apichange.Change `json:"changes,omitempty"`
 	Unresolved   int                `json:"unresolved,omitempty"` // differences dropped for unresolved types
+	Foreign      int                `json:"foreign,omitempty"`    // differences dropped because they concern types of other packages
 }
 
 // Options control a scan.
@@ -296,13 +297,14 @@ func compare(ctx context.Context, s *gocmd.Scratch, p *project.Project, d *proje
 		case o == nil:
 			m.Changes = append(m.Changes, apichange.Change{Package: path, PackageName: n.Name(), Kind: apichange.Added, Relation: apichange.Used, Compatible: true})
 		default:
-			changes, unresolved, err := apichange.Diff(o, n)
+			changes, skipped, err := apichange.Diff(o, n)
 			if err != nil {
 				return err
 			}
 			apichange.Relate(changes, p.Used, p.Held)
 			m.Changes = append(m.Changes, changes...)
-			m.Unresolved += unresolved
+			m.Unresolved += skipped.Unresolved
+			m.Foreign += skipped.Foreign
 		}
 	}
 	apichange.Sort(m.Changes)
