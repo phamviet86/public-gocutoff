@@ -146,7 +146,7 @@ For types that your code does not use, removed fields and methods are only count
 ## Limits
 
 - Only signatures are compared. A function that behaves differently with the same signature is not reported, and neither are new deprecations.
-- The Go standard library is not checked, and neither are indirect dependencies.
+- The Go standard library is not checked, and neither are indirect dependencies. A dependency that your code imports is checked even if `go.mod` still marks it `// indirect`, as after `go get` without `go mod tidy`.
 - Only your current `GOOS`, `GOARCH` and build tags are considered.
 - `go.work` is ignored. A module that only builds inside a workspace may not load.
 - A dependency without tagged releases has no baseline and is skipped.

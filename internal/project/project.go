@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/parser"
+	"go/token"
 	"go/types"
 	"io/fs"
 	"os"
@@ -113,14 +115,68 @@ func Open(ctx context.Context, dir string) (*Project, error) {
 	return p, nil
 }
 
+// importedIndirect returns the requirements that go.mod marks as indirect
+// although a file of the main module imports them. "go get" writes that mark,
+// and it stays until "go mod tidy" runs. Like tidy, this ignores build tags.
+func importedIndirect(dir string, mf *modfile.File) map[string]bool {
+	found := map[string]bool{}
+	marked := false
+	for _, r := range mf.Require {
+		marked = marked || r.Indirect
+	}
+	if !marked {
+		return found
+	}
+	filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // the package loader reports unreadable files
+		}
+		name := e.Name()
+		if e.IsDir() {
+			if path == dir {
+				return nil
+			}
+			if name == "vendor" || name == "testdata" || name[0] == '.' || name[0] == '_' {
+				return filepath.SkipDir
+			}
+			if _, err := os.Lstat(filepath.Join(path, "go.mod")); err == nil {
+				return filepath.SkipDir // another module
+			}
+			return nil
+		}
+		if !e.Type().IsRegular() || !strings.HasSuffix(name, ".go") || name[0] == '.' || name[0] == '_' {
+			return nil
+		}
+		f, _ := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if f == nil {
+			return nil
+		}
+		for _, spec := range f.Imports {
+			imp, _ := strconv.Unquote(spec.Path.Value)
+			var best *modfile.Require
+			for _, r := range mf.Require {
+				if (imp == r.Mod.Path || strings.HasPrefix(imp, r.Mod.Path+"/")) && (best == nil || len(r.Mod.Path) > len(best.Mod.Path)) {
+					best = r
+				}
+			}
+			if best != nil && best.Indirect {
+				found[best.Mod.Path] = true
+			}
+		}
+		return nil
+	})
+	return found
+}
+
 // resolveDeps finds the selected version of each direct requirement. If the go
 // command cannot build the module graph, the versions written in go.mod are
 // used: since Go 1.17 a tidy go.mod lists the selected versions.
 func (p *Project) resolveDeps(ctx context.Context, mf *modfile.File, flags []string) {
 	byPath := map[string]*Dep{}
 	args := append([]string{"list", "-m", "-e", "-json"}, flags...)
+	imported := importedIndirect(p.Dir, mf)
 	for _, r := range mf.Require {
-		if r.Indirect {
+		if r.Indirect && !imported[r.Mod.Path] {
 			continue
 		}
 		d := &Dep{Path: r.Mod.Path, Version: r.Mod.Version, Packages: map[string]*types.Package{}, Reached: map[string]*types.Package{}}

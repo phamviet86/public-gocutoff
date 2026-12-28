@@ -38,3 +38,7 @@ First version.
 - The hint at a replacement function compares all results.
 - A type that differs only in struct tags is described as such. The tags are not shown.
 - The exported fields of a small struct type are listed if a changed field now holds that type.
+
+### Changed after a test of a fresh install
+
+- A dependency that the project imports is checked even if `go.mod` marks it `// indirect`. `go get` writes that mark until `go mod tidy` runs; before, gocutoff said that nothing had changed.

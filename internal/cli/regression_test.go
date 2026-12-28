@@ -466,3 +466,21 @@ func TestFieldsOfNewStructType(t *testing.T) {
 		}
 	}
 }
+
+// "go get" marks a new requirement as indirect until "go mod tidy" runs.
+func TestImportedDependencyMarkedIndirect(t *testing.T) {
+	old := map[string]string{"dep.go": "package dep\n\nfunc F() {}\n"}
+	new := map[string]string{"dep.go": "package dep\n\nfunc F(n int) {}\n"}
+	dir := depProject(t, old, new, "package main\n\nimport \"example.test/dep\"\n\nfunc main() { dep.F(1) }\n")
+	mod := filepath.Join(dir, "go.mod")
+	write(t, mod, strings.Replace(read(t, mod), "dep v1.1.0", "dep v1.1.0 // indirect", 1))
+	if block := syncBlock(t, dir); !strings.Contains(block, "`dep.F`: was `func()`, now `func(int)`") {
+		t.Fatalf("change is missing:\n%s", block)
+	}
+
+	// An indirect requirement that nothing imports stays out.
+	write(t, filepath.Join(dir, "main.go"), emptyMain)
+	if block := syncBlock(t, dir); strings.Contains(block, "example.test/dep") {
+		t.Fatalf("unused module is listed:\n%s", block)
+	}
+}
